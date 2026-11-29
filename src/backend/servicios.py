@@ -50,7 +50,9 @@ def buscar(texto: str, limite: int = 20) -> list[dict]:
     if len(consulta) < 3:
         return []
     presentaciones = datos.cargar_presentaciones()
-    encontrados = [presentaciones[cn] for cn, nombre in _nombres_normalizados() if consulta in nombre]
+    palabras = consulta.split()
+    encontrados = [presentaciones[cn] for cn, nombre in _nombres_normalizados()
+                if all(p in nombre for p in palabras)]
     encontrados.sort(key=lambda p: (
     not p["comercializado"],
     not _normalizar(p["nombre"]).startswith(consulta),

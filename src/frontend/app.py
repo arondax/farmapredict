@@ -61,13 +61,13 @@ if len(q) >= 3:
             st.markdown("#### Sustitutos equivalentes")
             st.caption(s["criterio_sustitutos"])
             if s["sustitutos"]:
-                st.dataframe(s["sustitutos"], use_container_width=True)
+                st.dataframe(s["sustitutos"], width="stretch")
             else:
                 st.info("No hay equivalentes disponibles.")
             st.markdown("#### Alternativas a valorar")
             st.warning("Otra dosis o forma: requieren valoración del farmacéutico o del médico.")
             if s["alternativas"]:
-                st.dataframe(s["alternativas"], use_container_width=True)
+                st.dataframe(s["alternativas"], width="stretch")
             else:
                 st.info("No hay alternativas.")
 
