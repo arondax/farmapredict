@@ -14,7 +14,6 @@ import pandas as pd
 #
 # Repo / PR
 # - README: cómo ejecutar (python -m src.main) y qué va en raw/processed/cleaned.
-# - Test PyTest de limpiar_medicamentos: duplicado, nregistro nulo y booleano en texto.
 #
 # Otros módulos
 # - almacenamiento.guardar_modelos: generar el timestamp en UTC (ahora usa la hora
@@ -141,7 +140,8 @@ def _agregar_claves_norm(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 ZONA_SNAPSHOT = "Europe/Madrid"
-CLAVE_SNAPSHOT = ["nregistro", "fecha_snapshot"]
+CLAVE_SNAPSHOT = ["cn", "fecha_snapshot"]
+CLAVE_OBLIGATORIA = ["nregistro", "cn"]
 
 #Funcion principal de limpieza de medicamentos
 def limpiar_medicamentos(df: pd.DataFrame, fecha_snapshot: datetime) -> pd.DataFrame:
@@ -157,8 +157,8 @@ def limpiar_medicamentos(df: pd.DataFrame, fecha_snapshot: datetime) -> pd.DataF
             Si no trae zona horaria, se interpreta como hora de Madrid.
 
     Returns:
-        DataFrame limpio con la columna fecha_snapshot (UTC) y sin duplicados
-        por (nregistro, fecha_snapshot).
+        DataFrame limpio con la columna fecha_snapshot (UTC), sin filas sin
+        nregistro o cn y sin duplicados por (cn, fecha_snapshot).
     """
     df = _renombrar_y_ordenar(df)
     df = _limpiar_texto(df)
@@ -172,15 +172,18 @@ def limpiar_medicamentos(df: pd.DataFrame, fecha_snapshot: datetime) -> pd.DataF
 
     # Validaciones: clave obligatoria y duplicados (Fase 1, 8.1)
     n_inicial = len(df)
-    df = df.dropna(subset=["nregistro"])
+    df = df.dropna(subset=CLAVE_OBLIGATORIA)
     sin_clave = n_inicial - len(df)
-
-    df = df.drop_duplicates(subset=CLAVE_SNAPSHOT)
+    repetidos = df[df.duplicated(subset=CLAVE_SNAPSHOT, keep=False)]
+    versiones = repetidos.drop_duplicates().groupby(CLAVE_SNAPSHOT).size()
+    cn_conflictivos = int((versiones > 1).sum())
+    # Se espera que los duplicados por cn sean idénticos (solape de paginación)
+    # y se conserva el primero; cn_conflictivos > 0 indica que no se cumple.
+    df = df.drop_duplicates(subset=CLAVE_SNAPSHOT, keep="first")
     duplicados = n_inicial - sin_clave - len(df)
 
     print(
-        f"Limpieza: {n_inicial} filas de entrada | {sin_clave} sin nregistro | "
-        f"{duplicados} duplicadas | {len(df)} finales"
+        f"Limpieza: {n_inicial} filas de entrada | {sin_clave} sin clave (nregistro/cn) | "
+        f"{duplicados} duplicadas | {len(df)} finales | {cn_conflictivos} cn con versiones distintas"
     )
     return df.reset_index(drop=True)
-
