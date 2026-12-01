@@ -38,15 +38,19 @@ def cargar_datos(ruta_inc="data/cleaned/incidencias.csv", ruta_pres="data/cleane
         primera_linea = f.readline()
     sep_pres = ";" if ";" in primera_linea else ","
 
-    pres_todas = pd.read_csv(ruta_pres, sep=sep_pres, dtype={"cn": str, "nregistro": str})
+    pres_todas = pd.read_csv(
+    ruta_pres, sep=sep_pres, dtype={"cn": str, "nregistro": str, "dcp_id": str}
+)
 
     renombres = {
-        "es_comercializado": "comercializado",
-        "requiere_receta": "receta",
-        "es_generico": "generico",
-        "principio_activo_norm": "vtm_id",
-        "forma_farmaceutica_norm": "dcp_id"
-    }
+    "es_comercializado": "comercializado",
+    "requiere_receta": "receta",
+    "es_generico": "generico",
+    "principio_activo_norm": "vtm_id",
+    "envaseClinico": "envase_clinico",
+    "nosustituible": "no_sustituible",
+    "via_administracion": "vias",
+}
     pres_todas = pres_todas.rename(columns=renombres)
 
     if "cn" not in pres_todas.columns and "nregistro" in pres_todas.columns:
@@ -59,9 +63,10 @@ def cargar_datos(ruta_inc="data/cleaned/incidencias.csv", ruta_pres="data/cleane
         "biosimilar": False,
         "ema": False,
         "envase_clinico": False,
-        "nosustituible_id": 0,
+        "nosustituible_id": False,
+         "vias": "DESCONOCIDA",
         "vtm_id": pres_todas.get("principio_activo", "DESCONOCIDO"),
-        "dcp_id": pres_todas.get("forma_farmaceutica", "DESCONOCIDO")
+        "dcp_id":"DESCONOCIDO"
     }
     for col, val in columnas_defecto.items():
         if col not in pres_todas.columns:
@@ -85,17 +90,36 @@ def detectar_columna_link(pres: pd.DataFrame, inc: pd.DataFrame) -> str:
     return "cn" if "cn" in pres.columns else "nregistro"
 
 
-def calcular_features_estaticas(pres_todas: pd.DataFrame, col_link: str) -> pd.DataFrame:
-    """Calcula métricas estáticas de competencia y sustitución sobre las presentaciones comercializadas."""
-    pres = pres_todas[pres_todas["comercializado"]].copy()
-    pres["dcp_id"] = pres["dcp_id"].astype("string").fillna("DESCONOCIDO")
-    pres["vtm_id"] = pres["vtm_id"].astype("string").fillna("DESCONOCIDO")
+def calcular_features_estaticas(
+    pres_todas: pd.DataFrame, col_link: str
+) -> pd.DataFrame:
+  """Calcula métricas estáticas de competencia y sustitución sobre las presentaciones comercializadas."""
+  pres = pres_todas[pres_todas["comercializado"]].copy()
+  pres["dcp_id"] = pres["dcp_id"].astype("string").fillna("DESCONOCIDO")
+  pres["vtm_id"] = pres["vtm_id"].astype("string").fillna("DESCONOCIDO")
 
-    pres["n_alt_dcp"] = pres.groupby("dcp_id")[col_link].transform("count").fillna(0)
-    pres["n_alt_vtm"] = (pres.groupby("vtm_id")[col_link].transform("count") - 1).fillna(0)
-    pres["n_labs_vtm"] = pres.groupby("vtm_id")["laboratorio"].transform("nunique").fillna(1)
+  pres["n_alt_dcp"] = (
+      pres.groupby("dcp_id")[col_link].transform("count").fillna(0)
+  )
+  pres["n_alt_vtm"] = (
+      pres.groupby("vtm_id")[col_link].transform("count") - 1
+  ).fillna(0)
+  pres["n_labs_vtm"] = (
+      pres.groupby("vtm_id")["laboratorio"].transform("nunique").fillna(1)
+  )
+
+  if "no_sustituible" in pres.columns:
+    pres["no_sustituible"] = (
+        pres["no_sustituible"].fillna(False).astype(bool).astype(int)
+    )
+  elif "nosustituible" in pres.columns:
+    pres["no_sustituible"] = (
+        pres["nosustituible"].fillna(False).astype(bool).astype(int)
+    )
+  else:
     pres["no_sustituible"] = (pres["nosustituible_id"] != 0).astype(int)
-    return pres
+
+  return pres
 
 
 def filas_corte(t: pd.Timestamp, pres: pd.DataFrame, pres_todas: pd.DataFrame, inc: pd.DataFrame, col_link: str, horizonte: int = HORIZONTE) -> pd.DataFrame:

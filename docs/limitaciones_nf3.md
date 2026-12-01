@@ -6,9 +6,9 @@ Aquí se recoge lo que **no se corrige en NF3**: qué pasa, de dónde viene, cu�
 
 | # | Limitación | Área | Gravedad | Previsto |
 |---|---|---|---|---|
-| 1 | La limpieza deja una sola presentación por medicamento | Datos | Alta | NF4 |
-| 2 | 7 de las 15 features llegan constantes al modelo | Modelo | Media | NF4 |
-| 3 | `dcp_id` del modelo es en realidad la forma farmacéutica | Modelo | Media | NF4 |
+| 1 | La limpieza deja una sola presentación por medicamento | Datos | Alta | Resuelto (01/12/2026) |
+| 2 | 7 de las 15 features llegan constantes al modelo | Modelo | Media | Resuelto (01/12/2026) |
+| 3 | `dcp_id` del modelo es en realidad la forma farmacéutica | Modelo | Media | Resuelto (01/12/2026) |
 | 4 | Variables estáticas calculadas con el catálogo actual | Modelo | Media | NF4 |
 | 5 | Histórico de incidencias corto y parcial | Datos | Media | Se reduce con el tiempo |
 | 6 | La puntuación de riesgo no es una probabilidad | Modelo / front | Media | NF4 |
@@ -42,6 +42,8 @@ Aquí se recoge lo que **no se corrige en NF3**: qué pasa, de dónde viene, cu�
 
 El modelo **sigue superando a la línea base** con la corrección, aunque con menos margen: la tasa ingenua mejora más que el modelo al tener más datos. Las cifras del README se actualizarán al reentrenar.
 
+**Estado (01/12/2026): Resuelto.** `limpiar_medicamentos` ya deduplica dinámicamente por `["cn", "fecha_snapshot"]` al procesar `/presentaciones`. Con el snapshot actualizado (`presentaciones_20261201_171404.json`) y las 15 variables activas, se conservan las **42.096 presentaciones** (0 descartadas) y se alcanza un **PR-AUC de 0,0280** frente a **0,0206** de la tasa ingenua, con **0,033** de Precisión Top 100 sobre **456.523 observaciones**.
+
 ## 2. 7 de las 15 features llegan constantes al modelo
 
 **Qué pasa.** Al entrenar, estas variables tienen coeficiente 0 porque valen lo mismo en todas las filas: `n_alt_dcp`, `activas_dcp_t`, `huerfano`, `biosimilar`, `ema`, `envase_clinico` y `no_sustituible`. El modelo usa en la práctica **8 variables**: `inc_lab_90d`, `inc_vtm_90d`, `activas_vtm_t`, `n_alt_vtm`, `n_labs_vtm`, `receta`, `generico` y `antiguedad_anios`.
@@ -55,6 +57,8 @@ El modelo **sigue superando a la línea base** con la corrección, aunque con me
 
 **Solución prevista.** Extraer de `/presentaciones` los campos `dcp.id`, `huerfano`, `biosimilar`, `ema`, `envaseClinico` y `nosustituible.id`; obtener las vías cruzando con `/medicamentos` por `nregistro`. Sustituir los valores por defecto silenciosos de `cargar_datos` por un error si falta una columna esperada.
 
+**Estado (01/12/2026): Resuelto.** Implementado `extraer_presentaciones` en `src/api/transformaciones.py` y conectado en `src/main.py` junto con el cruce de `vias` desde `/medicamentos`. Las 15 variables entran con pesos reales al modelo.
+
 ## 3. `dcp_id` del modelo es en realidad la forma farmacéutica
 
 **Qué pasa.** `entrenar.cargar_datos` renombra `forma_farmaceutica_norm` a `dcp_id` (y `principio_activo_norm` a `vtm_id`).
@@ -64,6 +68,8 @@ El modelo **sigue superando a la línea base** con la corrección, aunque con me
 **Impacto.** Hoy ninguno, porque la columna está vacía (punto 2). Al corregir la extracción, el error se haría efectivo si no se cambia también este renombrado.
 
 **Solución prevista.** Usar `dcp.id` y `vtm.id` del JSON de presentaciones, igual que el backend (`src/backend/datos.py`), y eliminar el renombrado.
+
+**Estado (01/12/2026): Resuelto.** Eliminado el renombrado erróneo en `src/api/entrenar.py` y conservado `dcp_id` (`dcp.id`) desde la extracción hasta el entrenamiento (`n_alt_dcp` pasa a tener un coeficiente de `-0,555`).
 
 ## 4. Variables estáticas calculadas con el catálogo actual
 
