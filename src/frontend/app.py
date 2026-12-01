@@ -13,10 +13,16 @@ st.caption("Riesgo de desabastecimiento y sustitutos. Información de apoyo: la 
 
 def get(ruta, **params):
     try:
-        return requests.get(f"{API_URL}{ruta}", params=params, timeout=15)
+        r = requests.get(f"{API_URL}{ruta}", params=params, timeout=15)
     except requests.RequestException:
-        st.error("No se puede conectar con la API. ¿Está arrancada?")
+        st.error(f"No se puede conectar con la API ({API_URL}). "
+                 "Arráncala con: python -m uvicorn src.backend.main:app")
         st.stop()
+    # El 503 lo gestiona la pestaña de riesgo (modelo no disponible); el resto de 5xx son fallos reales
+    if r.status_code >= 500 and r.status_code != 503:
+        st.error(f"La API ha fallado (error {r.status_code}). Inténtalo de nuevo en unos minutos.")
+        st.stop()
+    return r
 
 
 with st.sidebar:
@@ -35,53 +41,70 @@ if len(q) >= 3:
         st.info("Sin resultados.")
     else:
         etiquetas = {
-            f'{m["nombre"][:90]} (CN {m["cn"]})' + (" ⚠ problema de suministro" if m["problema_activo"] else ""): m["cn"]
+            f'{(m["nombre"] or "Sin nombre")[:90]} (CN {m["cn"]})'
+            + (" ⚠ problema de suministro" if m["problema_activo"] else ""): m["cn"]
             for m in resultados
         }
         cn = etiquetas[st.selectbox("Resultados", list(etiquetas))]
 
+        r_ficha = get(f"/medicamentos/{cn}")
+        ficha = r_ficha.json() if r_ficha.ok else None
+
         tab1, tab2, tab3 = st.tabs(["Ficha", "Sustitutos", "Riesgo"])
 
         with tab1:
-            ficha = get(f"/medicamentos/{cn}").json()
-            st.subheader(ficha["nombre"])
-            st.write(f'**Laboratorio:** {ficha["laboratorio"]}')
-            st.write(f'**Principio activo:** {ficha["principio_activo"]}')
-            st.write(f'**DCP:** {ficha["dcp"]["nombre"]}')
-            st.write(f'**Comercializado:** {"Sí" if ficha["comercializado"] else "No"}')
-            p = ficha["problema_suministro"]
-            if p:
-                st.error(f'Problema de suministro (tipo {p["tipo"]}): {p["descripcion"]}. '
-                         f'Desde {p["fecha_inicio"]}. Fin previsto: {p["fecha_fin_prevista"] or "sin fecha"}.')
+            if ficha is None:
+                st.warning("No se ha podido cargar la ficha de este medicamento.")
             else:
-                st.success("Sin problema de suministro activo.")
+                st.subheader(ficha["nombre"] or "Sin nombre")
+                st.write(f'**Laboratorio:** {ficha["laboratorio"]}')
+                st.write(f'**Principio activo:** {ficha["principio_activo"]}')
+                st.write(f'**DCP:** {ficha["dcp"]["nombre"]}')
+                st.write(f'**Comercializado:** {"Sí" if ficha["comercializado"] else "No"}')
+                p = ficha["problema_suministro"]
+                if p:
+                    st.error(f'Problema de suministro (tipo {p["tipo"]}): {p["descripcion"]}. '
+                             f'Desde {p["fecha_inicio"]}. Fin previsto: {p["fecha_fin_prevista"] or "sin fecha"}.')
+                else:
+                    st.success("Sin problema de suministro activo.")
 
         with tab2:
-            s = get(f"/medicamentos/{cn}/sustitutos").json()
-            st.markdown("#### Sustitutos equivalentes")
-            st.caption(s["criterio_sustitutos"])
-            if s["sustitutos"]:
-                st.dataframe(s["sustitutos"], use_container_width=True)
+            r_sust = get(f"/medicamentos/{cn}/sustitutos")
+            if not r_sust.ok:
+                st.warning("No se han podido cargar los sustitutos de este medicamento.")
             else:
-                st.info("No hay equivalentes disponibles.")
-            st.markdown("#### Alternativas a valorar")
-            st.warning("Otra dosis o forma: requieren valoración del farmacéutico o del médico.")
-            if s["alternativas"]:
-                st.dataframe(s["alternativas"], use_container_width=True)
-            else:
-                st.info("No hay alternativas.")
+                s = r_sust.json()
+                st.markdown("#### Sustitutos equivalentes")
+                st.caption(s["criterio_sustitutos"])
+                if s["sustitutos"]:
+                    st.dataframe(s["sustitutos"], width="stretch")
+                else:
+                    st.info("No hay equivalentes disponibles.")
+                st.markdown("#### Alternativas a valorar")
+                st.warning("Otra dosis o forma: requieren valoración del farmacéutico o del médico.")
+                if s["alternativas"]:
+                    st.dataframe(s["alternativas"], width="stretch")
+                else:
+                    st.info("No hay alternativas.")
 
         with tab3:
             r = get(f"/medicamentos/{cn}/riesgo")
             if r.status_code == 200:
                 j = r.json()
-                st.metric("Riesgo a 30 días", f'{j["riesgo"]:.1%}')
-                st.write(f'**Nivel:** {j["nivel"].upper()}')
-                st.caption(f'Modelo {j["modelo"]} · calculado el {j["fecha_calculo"]}. '
+                st.metric("Nivel de riesgo (30 días)", j["nivel"].upper())
+                st.write(f'Puntuación relativa: {j["riesgo"]:.2f}')
+                st.caption("La puntuación es relativa, no una probabilidad: sirve para ordenar "
+                           "los medicamentos por riesgo. "
+                           f'Modelo {j["modelo"]} · calculado el {j["fecha_calculo"]}. '
                            "Es una ayuda a la decisión, no una certeza.")
             elif r.status_code == 503:
                 st.info("El modelo de riesgo todavía no está disponible.")
             elif r.status_code == 404:
-                st.info("Sin predicción para este medicamento (por ejemplo, si ya tiene un problema de suministro activo).")
+                if ficha and ficha["problema_suministro"]:
+                    st.info("Este medicamento ya tiene un problema de suministro activo, "
+                            "por eso no se calcula su riesgo.")
+                else:
+                    st.info("No hay predicción de riesgo para este medicamento. "
+                            "El modelo actual no cubre todas las presentaciones.")
             else:
                 st.error(f"Error {r.status_code}")
