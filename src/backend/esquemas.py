@@ -5,9 +5,11 @@ from pydantic import BaseModel
 
 
 class Salud(BaseModel):
-    status: str
-    datos: dict[str, date]
-    modelo_disponible: bool
+  status: str
+  datos: dict[str, str]
+  modelo_disponible: bool
+  modelo_version: str | None = None
+  modelo_entrenado_en: str | None = None
 
 
 class ResultadoBusqueda(BaseModel):

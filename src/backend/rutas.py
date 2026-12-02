@@ -9,11 +9,14 @@ router = APIRouter()
 
 @router.get("/health", response_model=Salud)
 def health():
-    return {
-        "status": "ok",
-        "datos": datos.fechas_datos(),
-        "modelo_disponible": datos.cargar_riesgo() is not None,
-    }
+  info = datos.info_modelo()
+  return {
+      "status": "ok",
+      "datos": datos.fechas_datos(),
+      "modelo_disponible": datos.cargar_riesgo() is not None,
+      "modelo_version": info.get("version"),
+      "modelo_entrenado_en": info.get("entrenado_en"),
+  }
 
 
 @router.get("/medicamentos", response_model=list[ResultadoBusqueda])
