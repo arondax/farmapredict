@@ -9,11 +9,12 @@ from src.backend.rutas import router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    datos.cargar_presentaciones()
-    datos.cargar_problemas_activos()
-    datos.indice_por_dcp()
-    datos.cargar_vias()
-    yield
+  datos.cargar_presentaciones()
+  datos.cargar_problemas_activos()
+  datos.indice_por_dcp()
+  datos.cargar_vias()
+  datos.cargar_paquete_modelo()
+  yield
 
 
 app = FastAPI(

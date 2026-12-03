@@ -23,7 +23,6 @@ import pandas as pd
 
 
 
-#Columnas que se van a extraer del dataset original
 MAPA_COLUMNAS = {
     "cn": "cn",
     "nregistro": "nregistro",
@@ -40,6 +39,22 @@ MAPA_COLUMNAS = {
     "psum": "problema_suministro",
     "fecha_aut": "fecha_autorizacion",
     "fecha_rev": "fecha_revision",
+    # Variables constantes de /presentaciones (dcp_id sin renombrar)
+    "dcp_id": "dcp_id",
+    "huerfano": "huerfano",
+    "biosimilar": "biosimilar",
+    "ema": "ema",
+    "envaseClinico": "envaseClinico",
+    "nosustituible": "nosustituible",
+}
+
+COLUMNAS_OPCIONALES_PRESENTACION = {
+    "dcp_id": pd.NA,
+    "huerfano": False,
+    "biosimilar": False,
+    "ema": False,
+    "envaseClinico": False,
+    "nosustituible": False,
 }
 
 COLUMNAS_FECHA = ["fecha_autorizacion", "fecha_revision"]
@@ -49,9 +64,16 @@ COLUMNAS_BOOL = [
     "requiere_receta",
     "es_generico",
     "problema_suministro",
+    "huerfano",
+    "biosimilar",
+    "ema",
+    "envaseClinico",
+    "nosustituible",
 ]
 
-COLUMNAS_TEXTO = [c for c in MAPA_COLUMNAS.values() if c not in COLUMNAS_FECHA + COLUMNAS_BOOL]
+COLUMNAS_TEXTO = [
+    c for c in MAPA_COLUMNAS.values() if c not in COLUMNAS_FECHA + COLUMNAS_BOOL
+]
 
 MAPA_BOOL = {"true": True, "false": False, "1": True, "0": False}
 
@@ -80,18 +102,18 @@ def _normalizar_clave(serie: pd.Series) -> pd.Series:
     )
      
 def _renombrar_y_ordenar(df) -> pd.DataFrame:
-    """
-    Renombra las columnas del DataFrame según el mapa de columnas y las ordena.
-    Si 'cn' no existe en la entrada (snapshots de /medicamentos), usa 'nregistro' como fallback.
-    """
-    df = df.copy()
-    if "cn" not in df.columns:
-        df["cn"] = df["nregistro"] if "nregistro" in df.columns else None
+  df = df.copy()
+  if "cn" not in df.columns:
+    df["cn"] = df["nregistro"] if "nregistro" in df.columns else None
 
-    faltan = set(MAPA_COLUMNAS) - set(df.columns)
-    if faltan:
-        raise ValueError(f"Faltan columnas en la entrada: {sorted(faltan)}")
-    return df.rename(columns=MAPA_COLUMNAS)[list(MAPA_COLUMNAS.values())]
+  for col, default in COLUMNAS_OPCIONALES_PRESENTACION.items():
+    if col not in df.columns:
+      df[col] = default
+
+  faltan = set(MAPA_COLUMNAS) - set(df.columns)
+  if faltan:
+    raise ValueError(f"Faltan columnas en la entrada: {sorted(faltan)}")
+  return df.rename(columns=MAPA_COLUMNAS)[list(MAPA_COLUMNAS.values())]
 
 def _limpiar_texto(df) -> pd.DataFrame:
     """

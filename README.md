@@ -72,21 +72,21 @@ Se ha implementado y entrenado el pipeline del modelo de regresión logística d
 
 La evaluación se hizo con un **split temporal estricto**: las últimas 4 semanas de datos se reservan para test y se deja un margen de 30 días entre train y test para evitar la fuga de información (*data leakage*).
 
-- **Dataset total:** 302.748 observaciones (23 fechas de corte semanales entre mayo y octubre de 2026).
-- **Prevalencia global:** 0,0097 (0,97 %).
-- **Prevalencia en test:** 0,0116 (1,16 %).
-- **PR-AUC tasa ingenua (baseline por VTM):** 0,0174
-- **PR-AUC regresión logística (modelo):** **0,0256** *(supera a la tasa ingenua)*
-- **Precisión Top 100 semanal:** 0,028 (2,8 % de acierto sobre las 100 presentaciones de mayor riesgo por semana).
+- **Dataset total:** 456.523 observaciones (23 fechas de corte semanales entre mayo y octubre de 2026).
+- **Prevalencia global:** 0,0091 (0,91 %).
+- **Prevalencia en test:** 0,0105 (1,05 %).
+- **PR-AUC tasa ingenua (baseline por VTM):** 0,0206
+- **PR-AUC regresión logística (modelo):** **0,0280** *(supera a la tasa ingenua)*
+- **Precisión Top 100 semanal:** 0,033 (3,3 % de acierto sobre las 100 presentaciones de mayor riesgo por semana).
 
 Estas cifras se reproducen ejecutando los pasos 3 y 4 de "Cómo ejecutarlo" con los snapshots de la rama `snapshots`.
 
 ### Coeficientes clave
 
-- **Empujan el riesgo al alza (coeficientes positivos):** historial de incidencias del laboratorio (`inc_lab_90d`: +0,744), incidencias activas en el mismo VTM (`activas_vtm_t`: +0,444), requerimiento de receta (`receta`: +0,148) y antigüedad en años (`antiguedad_anios`: +0,128).
-- **Reducen el riesgo (coeficientes negativos):** número de alternativas por VTM comercializadas (`n_alt_vtm`: -0,556) y número de laboratorios competidores (`n_labs_vtm`: -0,112).
+- **Empujan el riesgo al alza (coeficientes positivos):** historial de incidencias del laboratorio (`inc_lab_90d`: +0,757), incidencias activas en el mismo VTM (`activas_vtm_t`: +0,485), antigüedad en años (`antiguedad_anios`: +0,176), requerimiento de receta (`receta`: +0,162), biosimilar (`biosimilar`: +0,139) e incidencias activas en el mismo DCP (`activas_dcp_t`: +0,096).
+- **Reducen el riesgo (coeficientes negativos):** número de alternativas por DCP comercializadas (`n_alt_dcp`: -0,555), número de alternativas por VTM comercializadas (`n_alt_vtm`: -0,291), número de laboratorios competidores (`n_labs_vtm`: -0,160) e indicador de no sustituible (`no_sustituible`: -0,046).
 
-De las 15 variables definidas en `FEATURES`, **8 aportan información**. Las otras 7 llegan constantes al modelo (coeficiente 0) por cómo se generan hoy los datos limpios. Ver [docs/limitaciones_nf3.md](docs/limitaciones_nf3.md).
+Las **15 variables** definidas en `FEATURES` aportan información al modelo tras recuperar los campos constantes de `/presentaciones` (`dcp_id`, `huerfano`, `biosimilar`, `ema`, `envase_clinico`, `no_sustituible`) y cruzar `via_administracion` con `/medicamentos`.
 
 ### Artefactos generados
 
@@ -99,10 +99,8 @@ Resumen. El detalle (causa, cifras, impacto y solución prevista) está en [docs
 
 1. **La puntuación de riesgo no es una probabilidad.** El modelo se entrena con `class_weight="balanced"` para compensar el desbalance de clases, así que `riesgo` es una puntuación relativa para ordenar medicamentos. Los niveles se asignan por percentiles (p95 = alto, p80 = medio).
 2. **Medicamentos con problema activo.** Se excluyen de las predicciones en la fecha de corte, porque el modelo predice *nuevos* desabastecimientos. La API devuelve 404 "Sin predicción" para esos CN.
-3. **La limpieza deja una presentación por medicamento.** `src.main` deduplica por `nregistro` y conserva 25.518 de los 42.083 CN. Por eso unos 6.600 CN comercializados y sin problema activo no tienen predicción de riesgo (la API devuelve 404).
-4. **7 de las 15 features son constantes.** La extracción de `/presentaciones` no incluye forma farmacéutica, vías, DCP ni los indicadores de huérfano, biosimilar, EMA, envase clínico y no sustituible.
-5. **Histórico corto y parcial.** El entrenamiento empieza en mayo de 2026. Antes de los snapshots diarios (desde el 04/11/2026) solo se conoce el último episodio de cada CN (backfill del 05/11), así que los CN con varios episodios están infrarrepresentados en los cortes antiguos.
-6. **Variables estáticas calculadas sobre el catálogo actual.** Las alternativas por VTM, los laboratorios y el filtro de comercializados usan el catálogo de noviembre en todos los cortes, lo que introduce cierta información del futuro en los cortes antiguos.
+3. **Histórico corto y parcial.** El entrenamiento empieza en mayo de 2026. Antes de los snapshots diarios (desde el 04/11/2026) solo se conoce el último episodio de cada CN (backfill del 05/11), así que los CN con varios episodios están infrarrepresentados en los cortes antiguos.
+4. **Variables estáticas calculadas sobre el catálogo actual.** Las alternativas por VTM, los laboratorios y el filtro de comercializados usan el catálogo de noviembre en todos los cortes, lo que introduce cierta información del futuro en los cortes antiguos.
 
 ## Datos
 
@@ -118,7 +116,7 @@ Los datasets **no se versionan** en el repositorio (`data/` está en `.gitignore
 |---|---|
 | `psuministro_YYYYmmdd_HHMMSS.json` | Problemas de suministro activos de cada día (uno por día) |
 | `backfill_psuministro_20261105.jsonl` | Último episodio de cada CN (consultado el 05/11/2026) |
-| `presentaciones_20261105_173524.json` | Catálogo de presentaciones (CN de 6 dígitos) |
+| `presentaciones_20261201_171404.json` | Catálogo de presentaciones (CN de 6 dígitos) |
 | `medicamentos-todos_20261019_181813.json` | Catálogo de medicamentos (nregistro) |
 
 ## Equipo
