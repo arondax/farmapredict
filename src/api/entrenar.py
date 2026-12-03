@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 import glob
 import os
 from pathlib import Path
+import subprocess
 
 import joblib
 import numpy as np
@@ -11,6 +12,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import average_precision_score
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
+from xgboost import XGBClassifier
 
 from src.config import DATA_CLEANED_DIR
 
@@ -57,11 +59,28 @@ COLUMNAS_OBLIGATORIAS_PRES = [
     "fecha_autorizacion",
 ]
 
-RUTA_MODELO_DEFECTO = str(
-    Path(DATA_CLEANED_DIR).resolve().parent.parent
-    / "models"
-    / "regresion_logistica_v0.joblib"
-)
+MODELS_DIR = Path(DATA_CLEANED_DIR).resolve().parent.parent / "models"
+RUTA_MODELO_DEFECTO = str(MODELS_DIR / "regresion_logistica_v0.joblib")
+RUTA_METRICAS_TXT_DEFECTO = str(MODELS_DIR / "metricas_comparativa.txt")
+
+
+def obtener_hash_snapshot(ref: str = "snapshot") -> str:
+  """Obtiene el hash corto del commit de snapshot (o HEAD si no existe la rama)."""
+  candidatos = [ref, "snapshot", "origin/snapshot", "HEAD"]
+  for objetivo in candidatos:
+    try:
+      res = subprocess.run(
+          ["git", "rev-parse", "--short", objetivo],
+          capture_output=True,
+          text=True,
+          check=True,
+      )
+      hash_commit = res.stdout.strip()
+      if hash_commit:
+        return f"{objetivo} ({hash_commit})"
+    except Exception:
+      continue
+  return "desconocido"
 
 
 def cargar_datos(
@@ -276,11 +295,33 @@ def hacer_split_temporal(
 
 
 def crear_pipeline_modelo():
-  """Instancia el pipeline con imputador de nulos, escalado estándar y regresión logística balanceada."""
+  """Instancia el pipeline baseline con imputador de nulos, escalado estándar y regresión logística balanceada."""
   return make_pipeline(
       SimpleImputer(strategy="median"),
       StandardScaler(),
       LogisticRegression(class_weight="balanced", max_iter=1000),
+  )
+
+
+def crear_pipeline_xgboost(train_y: pd.Series):
+  """Instancia el pipeline de XGBoost ajustado al desbalanceo de clases en train."""
+  n_pos = int((train_y == 1).sum())
+  n_neg = int((train_y == 0).sum())
+  scale_pos_weight = (n_neg / n_pos) if n_pos > 0 else 1.0
+
+  return make_pipeline(
+      SimpleImputer(strategy="median"),
+      XGBClassifier(
+          n_estimators=200,
+          max_depth=4,
+          learning_rate=0.05,
+          subsample=0.8,
+          colsample_bytree=0.8,
+          scale_pos_weight=scale_pos_weight,
+          eval_metric="logloss",
+          random_state=42,
+          n_jobs=-1,
+      ),
   )
 
 
@@ -303,7 +344,7 @@ def evaluar_modelo(modelo, train: pd.DataFrame, test: pd.DataFrame):
   )
   precision_top100 = top100.y.mean()
 
-  print("\n--- Resultados de Evaluación ---")
+  print("\n--- Resultados de Evaluación (Baseline: Regresión Logística) ---")
   print(f"Prevalencia test: {test.y.mean():.4f}")
   print(f"PR-AUC Tasa ingenua: {pr_auc_ingenua:.4f}")
   print(f"PR-AUC Regresión Logística: {pr_auc_modelo:.4f}")
@@ -320,9 +361,84 @@ def evaluar_modelo(modelo, train: pd.DataFrame, test: pd.DataFrame):
   print(pd.Series(modelo[-1].coef_[0], index=nombres_features).sort_values())
 
   return {
-      "pr_auc_ingenua": pr_auc_ingenua,
-      "pr_auc_modelo": pr_auc_modelo,
-      "precision_top100": precision_top100,
+      "pr_auc_ingenua": float(pr_auc_ingenua),
+      "pr_auc_modelo": float(pr_auc_modelo),
+      "precision_top100": float(precision_top100),
+  }
+
+
+def evaluar_comparativa_y_guardar_txt(
+    train: pd.DataFrame,
+    test: pd.DataFrame,
+    metricas_lr: dict,
+    ruta_txt: str = RUTA_METRICAS_TXT_DEFECTO,
+    ref_snapshot: str = "snapshot",
+) -> dict:
+  """Evalúa XGBoost frente a Regresión Logística y exporta el resumen con el hash del snapshot a un .txt."""
+  os.makedirs(os.path.dirname(ruta_txt), exist_ok=True)
+  hash_snapshot = obtener_hash_snapshot(ref_snapshot)
+
+  modelo_xgb = crear_pipeline_xgboost(train.y)
+  modelo_xgb.fit(train[FEATURES], train.y)
+  p_xgb = modelo_xgb.predict_proba(test[FEATURES])[:, 1]
+  pr_auc_xgb = float(average_precision_score(test.y, p_xgb))
+
+  top100_xgb = (
+      test.assign(p=p_xgb)
+      .sort_values("p", ascending=False)
+      .groupby("fecha_corte")
+      .head(100)
+  )
+  prec_top100_xgb = float(top100_xgb.y.mean())
+
+  metricas_xgb = {
+      "pr_auc_ingenua": metricas_lr["pr_auc_ingenua"],
+      "pr_auc_modelo": pr_auc_xgb,
+      "precision_top100": prec_top100_xgb,
+      "snapshot_commit": hash_snapshot,
+  }
+
+  # Importancias de variables en XGBoost
+  importancias = pd.Series(
+      modelo_xgb[-1].feature_importances_, index=FEATURES
+  ).sort_values(ascending=False)
+
+  lineas = [
+      "========================================================",
+      "  EVALUACIÓN COMPARATIVA DE MODELOS - FARMAPREDICT",
+      "========================================================",
+      f"Fecha ejecución  : {datetime.now(timezone.utc).isoformat()}",
+      f"Commit snapshot  : {hash_snapshot}",
+      f"Horizonte (días) : {HORIZONTE}",
+      f"Filas train      : {len(train)} | Filas test: {len(test)}",
+      f"Prevalencia test : {test.y.mean():.4f}",
+      f"PR-AUC Ingenua   : {metricas_lr['pr_auc_ingenua']:.4f}",
+      "--------------------------------------------------------",
+      "1) Baseline: regresion_logistica_v0",
+      f"   - PR-AUC      : {metricas_lr['pr_auc_modelo']:.4f}",
+      f"   - Prec@100    : {metricas_lr['precision_top100']:.4f}",
+      "--------------------------------------------------------",
+      "2) Candidato: xgboost_v0",
+      f"   - PR-AUC      : {pr_auc_xgb:.4f}",
+      f"   - Prec@100    : {prec_top100_xgb:.4f}",
+      "--------------------------------------------------------",
+      "Top 5 Features más importantes (XGBoost):",
+  ]
+  for feat, imp in importancias.head(5).items():
+    lineas.append(f"   - {feat:<18}: {imp:.4f}")
+  lineas.append("========================================================")
+
+  contenido_txt = "\n".join(lineas) + "\n"
+  with open(ruta_txt, "w", encoding="utf-8") as f:
+    f.write(contenido_txt)
+
+  print(f"\n{contenido_txt}")
+  print(f"Reporte de métricas guardado en: {ruta_txt}")
+
+  return {
+      "snapshot_commit": hash_snapshot,
+      "regresion_logistica_v0": metricas_lr,
+      "xgboost_v0": metricas_xgb,
   }
 
 
@@ -337,6 +453,7 @@ def exportar_artefactos(
     ruta_csv: str | None = None,
     ruta_modelo: str | None = None,
     metricas: dict | None = None,
+    snapshot_commit: str | None = None,
 ):
   """Reentrena el modelo con el 100% de los datos y guarda el CSV de puntuaciones y el binario .joblib."""
   fecha_calc = (
@@ -378,6 +495,7 @@ def exportar_artefactos(
       "version": "regresion_logistica_v0",
       "entrenado_en": datetime.now(timezone.utc).isoformat(),
       "fecha_calculo": str(fecha_calc.date()),
+      "snapshot_commit": snapshot_commit or obtener_hash_snapshot(),
       "horizonte_dias": HORIZONTE,
       "features": list(FEATURES),
       "metricas": metricas or {},
@@ -391,7 +509,7 @@ def exportar_artefactos(
 
 
 def ejecutar_pipeline_completo():
-  """Orquesta la ejecución secuencial completa del baseline."""
+  """Orquesta la ejecución secuencial completa del baseline y su comparativa con XGBoost."""
   inc, pres_todas = cargar_datos()
   col_link = detectar_columna_link(pres_todas, inc)
   print(f"Columna de enlace identificada: '{col_link}'")
@@ -404,16 +522,20 @@ def ejecutar_pipeline_completo():
   )
 
   train, test = hacer_split_temporal(dataset)
-  modelo = crear_pipeline_modelo()
-  metricas = evaluar_modelo(modelo, train, test)
+  modelo_lr = crear_pipeline_modelo()
+  metricas_lr = evaluar_modelo(modelo_lr, train, test)
+
+  comparativa = evaluar_comparativa_y_guardar_txt(train, test, metricas_lr)
+
   exportar_artefactos(
-      modelo,
+      modelo_lr,
       dataset,
       pres,
       pres_todas,
       inc,
       col_link,
-      metricas=metricas,
+      metricas=metricas_lr,
+      snapshot_commit=comparativa["snapshot_commit"],
   )
 
 
