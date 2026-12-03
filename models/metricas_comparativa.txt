@@ -1,0 +1,25 @@
+========================================================
+  EVALUACIÓN COMPARATIVA DE MODELOS - FARMAPREDICT
+========================================================
+Fecha ejecución  : 2026-12-03T09:20:49.321846+00:00
+Commit snapshot  : HEAD (027c1da)
+Horizonte (días) : 30
+Filas train      : 298240 | Filas test: 79181
+Prevalencia test : 0.0105
+PR-AUC Ingenua   : 0.0206
+--------------------------------------------------------
+1) Baseline: regresion_logistica_v0
+   - PR-AUC      : 0.0280
+   - Prec@100    : 0.0325
+--------------------------------------------------------
+2) Candidato: xgboost_v0
+   - PR-AUC      : 0.0311
+   - Prec@100    : 0.0650
+--------------------------------------------------------
+Top 5 Features más importantes (XGBoost):
+   - inc_lab_90d       : 0.1704
+   - n_alt_dcp         : 0.1026
+   - n_labs_vtm        : 0.0924
+   - activas_vtm_t     : 0.0790
+   - activas_dcp_t     : 0.0689
+========================================================

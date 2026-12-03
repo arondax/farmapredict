@@ -11,3 +11,4 @@ joblib==1.4.2
 httpx==0.28.1
 pytest==9.2.0
 streamlit==1.67.0
+XGboost==3.2.0
