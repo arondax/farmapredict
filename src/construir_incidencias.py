@@ -1,14 +1,21 @@
-"""Genera data/cleaned/incidencias.csv desde el raw.  ->  python -m src.construir_incidencias"""
+"""
+Genera la tabla de incidencias desde el raw.  ->  python -m src.construir_incidencias
+
+- data/cleaned/incidencias.csv  (entrada del entrenamiento; mismas columnas que siempre)
+- tabla incidencias en SQLite   (la usa el backend; añade fecha_fin_prevista y observaciones)
+"""
 import glob
 import json
 import os
 import csv
 from collections import Counter
+from contextlib import closing
 
 from datetime import datetime
 
 from src.api.incidencias import construir_incidencias, COLUMNAS
 from src.config import DATA_CLEANED_DIR, DATA_RAW_DIR
+from src.persistencia import conectar, guardar_incidencias, inicializar, registrar_carga
 
 CARPETA = os.path.join(DATA_RAW_DIR, "cima")
 
@@ -50,11 +57,17 @@ def main() -> None:
     os.makedirs(DATA_CLEANED_DIR, exist_ok=True)
     ruta = os.path.join(DATA_CLEANED_DIR, "incidencias.csv")
     with open(ruta, "w", encoding="utf-8", newline="") as f:
-        escritor = csv.DictWriter(f, fieldnames=COLUMNAS, delimiter=";")
+        escritor = csv.DictWriter(f, fieldnames=COLUMNAS, delimiter=";", extrasaction="ignore")
         escritor.writeheader()
         escritor.writerows(filas)
     print(f"Guardado en: {ruta}")
-    print(f"Guardado en: {ruta}")
+
+    ultimo = sorted(glob.glob(os.path.join(CARPETA, "psuministro_*.json")))[-1]
+    with closing(conectar()) as conn:
+        inicializar(conn)
+        with registrar_carga(conn, "incidencias", ultimo, max(snapshots)) as carga:
+            guardar_incidencias(conn, carga, filas)
+    print(f"Guardado en SQLite: {carga.n_registros} incidencias")
 
 
 if __name__ == "__main__":

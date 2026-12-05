@@ -13,7 +13,7 @@ from sklearn.metrics import average_precision_score
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from xgboost import XGBClassifier
-
+from src.api.artefactos import Artefactos, nuevos
 from src.config import BASE_DIR, DATA_CLEANED_DIR, DATA_RAW_DIR
 
 # ---------------------------------------------------------
@@ -59,9 +59,6 @@ COLUMNAS_OBLIGATORIAS_PRES = [
     "fecha_autorizacion",
 ]
 
-MODELS_DIR = Path(DATA_CLEANED_DIR).resolve().parent.parent / "models"
-RUTA_MODELO_DEFECTO = str(MODELS_DIR / "regresion_logistica_v0.joblib")
-RUTA_METRICAS_TXT_DEFECTO = str(MODELS_DIR / "metricas_comparativa.txt")
 
 
 def _git(carpeta, *args):
@@ -394,10 +391,10 @@ def evaluar_comparativa_y_guardar_txt(
     train: pd.DataFrame,
     test: pd.DataFrame,
     metricas_lr: dict,
-    ruta_txt: str = RUTA_METRICAS_TXT_DEFECTO,
-    
-) -> dict:
-  """Evalúa XGBoost frente a Regresión Logística y exporta el resumen con el hash del snapshot a un .txt."""
+    artefactos: Artefactos,
+  ) -> dict:
+  """Evalúa XGBoost frente a Regresión Logística y exporta el resumen a models/metricas_comparativa_<sello>.txt."""
+  ruta_txt = artefactos.metricas
   os.makedirs(os.path.dirname(ruta_txt), exist_ok=True)
   hash_snapshot = obtener_commit_datos()
 
@@ -433,7 +430,8 @@ def evaluar_comparativa_y_guardar_txt(
       "========================================================",
       "  EVALUACIÓN COMPARATIVA DE MODELOS - FARMAPREDICT",
       "========================================================",
-      f"Fecha ejecución  : {datetime.now(timezone.utc).isoformat()}",
+      f"Fecha ejecución  : {artefactos.entrenado_en}",
+      f"Versión modelo   : {artefactos.version}",
       f"Commit datos     : {hash_snapshot}",
       f"Commit código    : {commit_codigo}",
       f"Horizonte (días) : {HORIZONTE}",
@@ -476,22 +474,19 @@ def exportar_artefactos(
     pres_todas: pd.DataFrame,
     inc: pd.DataFrame,
     col_link: str,
+    artefactos: Artefactos,
     fecha_calculo: pd.Timestamp | None = None,
-    ruta_csv: str | None = None,
-    ruta_modelo: str | None = None,
     metricas: dict | None = None,
     snapshot_commit: str | None = None,
 ):
-  """Reentrena el modelo con el 100% de los datos y guarda el CSV de puntuaciones y el binario .joblib."""
+  """Reentrena con el 100% de los datos y guarda el CSV de puntuaciones y el .joblib, con el sello en el nombre."""
   fecha_calc = (
       pd.Timestamp(fecha_calculo)
       if fecha_calculo is not None
       else pd.Timestamp.now().normalize()
   )
-  ruta_csv_final = ruta_csv or os.path.join(
-      DATA_CLEANED_DIR, "riesgo_linea_base.csv"
-  )
-  ruta_modelo_final = ruta_modelo or RUTA_MODELO_DEFECTO
+  ruta_csv_final = artefactos.riesgo
+  ruta_modelo_final = artefactos.modelo
 
   os.makedirs(os.path.dirname(ruta_csv_final), exist_ok=True)
   os.makedirs(os.path.dirname(ruta_modelo_final), exist_ok=True)
@@ -511,7 +506,7 @@ def exportar_artefactos(
       .rename(columns={col_link: "cn"})
       .assign(
           horizonte_dias=HORIZONTE,
-          modelo="regresion_logistica_v0",
+          modelo=artefactos.version,
           fecha_calculo=fecha_calc.date(),
       )
   )
@@ -519,8 +514,8 @@ def exportar_artefactos(
   salida.round({"riesgo": 4}).to_csv(ruta_csv_final, sep=";", index=False)
 
   paquete = {
-      "version": "regresion_logistica_v0",
-      "entrenado_en": datetime.now(timezone.utc).isoformat(),
+      "version": artefactos.version,
+      "entrenado_en": artefactos.entrenado_en,
       "fecha_calculo": str(fecha_calc.date()),
       "snapshot_commit": snapshot_commit or obtener_commit_datos(),
       "horizonte_dias": HORIZONTE,
@@ -537,6 +532,10 @@ def exportar_artefactos(
 
 def ejecutar_pipeline_completo():
   """Orquesta la ejecución secuencial completa del baseline y su comparativa con XGBoost."""
+  
+  artefactos = nuevos()  # un único sello para el .joblib, las métricas y el CSV de esta ejecución
+  print(f"Entrenamiento {artefactos.version}")
+  
   inc, pres_todas = cargar_datos()
   col_link = detectar_columna_link(pres_todas, inc)
   print(f"Columna de enlace identificada: '{col_link}'")
@@ -552,7 +551,7 @@ def ejecutar_pipeline_completo():
   modelo_lr = crear_pipeline_modelo()
   metricas_lr = evaluar_modelo(modelo_lr, train, test)
 
-  comparativa = evaluar_comparativa_y_guardar_txt(train, test, metricas_lr)
+  comparativa = evaluar_comparativa_y_guardar_txt(train, test, metricas_lr, artefactos)
 
   exportar_artefactos(
       modelo_lr,
@@ -561,6 +560,7 @@ def ejecutar_pipeline_completo():
       pres_todas,
       inc,
       col_link,
+      artefactos,
       metricas=metricas_lr,
       snapshot_commit=comparativa["snapshot_commit"],
   )

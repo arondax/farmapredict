@@ -13,7 +13,8 @@ async def lifespan(app: FastAPI):
   datos.cargar_problemas_activos()
   datos.indice_por_dcp()
   datos.cargar_vias()
-  datos.cargar_paquete_modelo()
+  datos.cargar_riesgo()
+  datos.info_modelo()
   yield
 
 

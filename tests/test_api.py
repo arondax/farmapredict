@@ -51,6 +51,8 @@ def client(monkeypatch):
     monkeypatch.setattr(datos, "indice_por_dcp", lambda: indice)
     monkeypatch.setattr(datos, "cargar_vias", lambda: VIAS)
     monkeypatch.setattr(datos, "cargar_riesgo", lambda: None)
+    monkeypatch.setattr(datos, "info_modelo",
+                        lambda: {"version": "no_disponible", "entrenado_en": None, "horizonte_dias": None})
     monkeypatch.setattr(datos, "fechas_datos",
                         lambda: {"presentaciones": "2026-11-05", "psuministro": "2026-11-05"})
     servicios._nombres_normalizados.cache_clear()
