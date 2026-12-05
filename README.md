@@ -255,7 +255,10 @@ También escribe `models/metricas_comparativa.txt` con la comparativa entre la r
 ### 5. Arrancar la API
 
 ```bash
+python -m src.main
+python -m src.construir_incidencias
 python -m src.cargar_catalogo
+python -m pytest -q
 uvicorn src.backend.main:app --reload
 ```
 
