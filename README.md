@@ -80,7 +80,7 @@ La evaluación se hizo con un **split temporal estricto**: las últimas 4 semana
 - **PR-AUC regresión logística (modelo):** **<x>**
 - **Precisión Top 100 semanal:** <x>
 
-**Reproducibilidad.** Métricas obtenidas con los datos `datos-v1.0` (`3c345d6`) y el código `<sha código>`, siguiendo los pasos 2 a 4 de "Cómo ejecutarlo". Ambos commits quedan registrados en `models/metricas_comparativa.txt`; si la línea "Commit datos" no muestra `datos-v1.0` o lleva `-dirty`, los datos no son los fijados y las cifras no tienen por qué coincidir.
+**Reproducibilidad.** Métricas obtenidas con los datos `datos-v1.0` (`3c345d6`) y el código `<sha código>`, siguiendo los pasos 2 a 4 de "Cómo ejecutarlo". Ambos commits quedan registrados en `metricas_comparativa_<sello>.txt`; si la línea "Commit datos" no muestra `datos-v1.0` o lleva `-dirty`, los datos no son los fijados y las cifras no tienen por qué coincidir.
 
 ### Coeficientes clave
 

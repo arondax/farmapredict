@@ -22,6 +22,9 @@ from src.persistencia import (
     inicializar,
     registrar_carga,
 )
+from src.api.artefactos import de_sello, ultimos
+from src.config import BASE_DIR
+import sys
 
 RUTA_MODELO = os.path.join(BASE_DIR, "models", "regresion_logistica_v0.joblib")
 RUTA_RIESGO = os.path.join(DATA_CLEANED_DIR, "riesgo_linea_base.csv")
@@ -73,10 +76,15 @@ def comprobar_coherencia(paquete: dict, filas: list[dict]) -> None:
 
 
 def cargar(
-    ruta_modelo: str = RUTA_MODELO,
-    ruta_riesgo: str = RUTA_RIESGO,
+    ruta_modelo: str | None = None,
+    ruta_riesgo: str | None = None,
     ruta_db: str | None = None,
 ) -> None:
+    """Sin rutas, carga el entrenamiento más reciente de models/."""
+    if ruta_modelo is None or ruta_riesgo is None:
+        artefactos = ultimos()
+        ruta_modelo, ruta_riesgo = artefactos.modelo, artefactos.riesgo
+
     paquete = leer_paquete(ruta_modelo)
     filas = leer_predicciones(ruta_riesgo)
     comprobar_coherencia(paquete, filas)
@@ -84,7 +92,7 @@ def cargar(
     with closing(conectar(ruta_db)) as conn:
         inicializar(conn)
         with registrar_carga(conn, "predicciones", ruta_riesgo, paquete["fecha_calculo"]) as carga:
-            guardar_modelo(conn, paquete, os.path.relpath(ruta_modelo, BASE_DIR))
+            guardar_modelo(conn, paquete, ruta_para_registro(ruta_modelo))
             guardar_predicciones(conn, carga, paquete["version"], filas)
 
     print(
@@ -92,6 +100,20 @@ def cargar(
         f"{carga.n_registros} predicciones del {paquete['fecha_calculo']}"
     )
 
+def ruta_para_registro(ruta: str) -> str:
+    """Relativa al repo si el fichero está dentro (igual en todas las máquinas); absoluta si no."""
+    ruta = os.path.abspath(ruta)
+    try:
+        relativa = os.path.relpath(ruta, BASE_DIR)
+    except ValueError:  # Windows: otra unidad (p. ej. C: frente a E:)
+        return ruta
+    return ruta if relativa.startswith("..") else relativa   
+    
+
 
 if __name__ == "__main__":
-    cargar()
+    if len(sys.argv) > 1:
+        artefactos = de_sello(sys.argv[1])
+        cargar(artefactos.modelo, artefactos.riesgo)
+    else:
+        cargar()
