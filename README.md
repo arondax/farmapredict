@@ -72,14 +72,15 @@ Se ha implementado y entrenado el pipeline del modelo de regresión logística d
 
 La evaluación se hizo con un **split temporal estricto**: las últimas 4 semanas de datos se reservan para test y se deja un margen de 30 días entre train y test para evitar la fuga de información (*data leakage*).
 
-- **Dataset total:** 456.523 observaciones (23 fechas de corte semanales entre mayo y octubre de 2026).
-- **Prevalencia global:** 0,0091 (0,91 %).
-- **Prevalencia en test:** 0,0105 (1,05 %).
-- **PR-AUC tasa ingenua (baseline por VTM):** 0,0206
-- **PR-AUC regresión logística (modelo):** **0,0280** *(supera a la tasa ingenua)*
-- **Precisión Top 100 semanal:** 0,033 (3,3 % de acierto sobre las 100 presentaciones de mayor riesgo por semana).
+# TODO AÑADIR LAS MÉTRICAS
+- **Dataset total:** <n> observaciones (23 fechas de corte semanales entre mayo y octubre de 2026).
+- **Prevalencia global:** <x>
+- **Prevalencia en test:** <x>
+- **PR-AUC tasa ingenua (baseline por VTM):** <x>
+- **PR-AUC regresión logística (modelo):** **<x>**
+- **Precisión Top 100 semanal:** <x>
 
-Estas cifras se reproducen ejecutando los pasos 3 y 4 de "Cómo ejecutarlo" con los snapshots de la rama `snapshots`.
+**Reproducibilidad.** Métricas obtenidas con los datos `datos-v1.0` (`3c345d6`) y el código `<sha código>`, siguiendo los pasos 2 a 4 de "Cómo ejecutarlo". Ambos commits quedan registrados en `models/metricas_comparativa.txt`; si la línea "Commit datos" no muestra `datos-v1.0` o lleva `-dirty`, los datos no son los fijados y las cifras no tienen por qué coincidir.
 
 ### Coeficientes clave
 
@@ -209,11 +210,13 @@ Usad `python -m pip` en lugar de `pip`. En Windows 11 con Smart App Control acti
 
 ### 2. Datos
 
-Abrir la rama `snapshots` como carpeta junto al repo (una sola vez):
+Los datos crudos están en la rama `snapshots`, que recibe un commit nuevo cada día (cron de GitHub Actions). Para que los resultados sean reproducibles, la receta usa el tag **`datos-v1.0`** (commit `3c345d6`, psuministro del 04/11/2026 al 05/12/2026), no la rama.
+
+Abrir los datos como carpeta junto al repo, fijados en el tag (una sola vez):
 
 ```bash
-git fetch origin snapshots
-git worktree add ../farmapredict-snapshots snapshots
+git fetch origin --tags
+git worktree add ../farmapredict-snapshots datos-v1.0
 ```
 
 Configurar la ruta (una sola vez):
@@ -222,11 +225,16 @@ Configurar la ruta (una sola vez):
 copy .env.example .env          # en Linux/macOS: cp .env.example .env
 ```
 
-Para traer los snapshots nuevos del día:
+El worktree queda en *detached HEAD*: es lo esperado, porque está en un commit fijo y no en una rama. Por eso `git pull` ahí no trae nada.
+
+Para trabajar con los snapshots más recientes (los resultados dejan de coincidir con las métricas publicadas):
 
 ```bash
+git -C ../farmapredict-snapshots switch snapshots
 git -C ../farmapredict-snapshots pull
 ```
+
+Y para volver a los datos fijados: `git -C ../farmapredict-snapshots checkout datos-v1.0`.
 
 ### 3. Generar los datos limpios
 
@@ -242,6 +250,7 @@ python -m src.api.entrenar             # → data/cleaned/riesgo_linea_base.csv 
 ```
 
 Muestra por pantalla las métricas de evaluación y los coeficientes, y genera el fichero de riesgo que consume la API. Sin este paso la API funciona, pero `/medicamentos/{cn}/riesgo` devuelve 503 (modelo no disponible).
+También escribe `models/metricas_comparativa.txt` con la comparativa entre la regresión logística y XGBoost y con los commits de datos y código con los que se obtuvieron.
 
 ### 5. Arrancar la API
 
