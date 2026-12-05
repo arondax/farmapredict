@@ -1,9 +1,9 @@
 """
 Acceso a datos del backend.
 
-Catálogo y vías se leen de SQLite (src.persistencia, en solo lectura). Los problemas
-de suministro y el riesgo siguen leyendo raw/CSV hasta migrarlos. El resto del backend
-usa estas funciones y no sabe de dónde vienen los datos.
+Catálogo, vías e incidencias se leen de SQLite (src.persistencia, en solo lectura).
+El riesgo sigue leyendo el CSV hasta migrarlo. El resto del backend usa estas
+funciones y no sabe de dónde vienen los datos.
 """
 
 from collections import defaultdict
@@ -65,17 +65,18 @@ def cargar_presentaciones() -> dict[str, dict]:
 
 @lru_cache(maxsize=1)
 def cargar_problemas_activos() -> dict[str, dict]:
-  """CN -> problema de suministro activo, con fechas ya convertidas."""
-  registros = leer_snapshot(ultimo_snapshot("psuministro"))
+  """CN -> problema de suministro activo."""
   return {
-      str(r["cn"]): {
-          "tipo": r.get("tipoProblemaSuministro"),
-          "fecha_inicio": ms_a_fecha(r.get("fini")),
-          "fecha_fin_prevista": ms_a_fecha(r.get("ffin")),
-          "observaciones": r.get("observ"),
+      f["cn"]: {
+          "tipo": f["tipo"],
+          "fecha_inicio": f["fecha_inicio"],
+          "fecha_fin_prevista": f["fecha_fin_prevista"],
+          "observaciones": f["observaciones"],
       }
-      for r in registros
-      if r.get("activo", True)
+      for f in _consultar(
+          "SELECT cn, tipo, fecha_inicio, fecha_fin_prevista, observaciones"
+          " FROM incidencias WHERE activa = 1 ORDER BY fecha_inicio"
+      )
   }
 
 
@@ -154,16 +155,18 @@ def info_modelo() -> dict:
       "horizonte_dias": paquete.get("horizonte_dias"),
   }
 
-def fechas_datos() -> dict[str, str]:
-  """Fecha de los datos cargados (para /health)."""
-  fila = _consultar(
-      "SELECT MAX(fecha_datos) FROM cargas"
-      " WHERE fuente = 'presentaciones' AND estado = 'ok'"
-  )[0]
+def fechas_datos() -> dict[str, str | None]:
+  """Fecha de los datos de cada carga correcta más reciente (para /health)."""
+  filas = _consultar(
+      "SELECT fuente, MAX(fecha_datos) AS fecha FROM cargas"
+      " WHERE estado = 'ok' AND fuente IN ('presentaciones', 'incidencias')"
+      " GROUP BY fuente"
+  )
+  por_fuente = {f["fuente"]: f["fecha"] for f in filas}
   return {
-      "presentaciones": fila[0],
-      # TODO: pasa a la tabla cargas cuando se migren las incidencias
-      "psuministro": fecha_de_snapshot(ultimo_snapshot("psuministro")),
+      "presentaciones": por_fuente.get("presentaciones"),
+      # La clave se mantiene como 'psuministro' para no cambiar la respuesta de /health
+      "psuministro": por_fuente.get("incidencias"),
   }
 
 def recargar() -> None:
