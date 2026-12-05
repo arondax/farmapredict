@@ -25,3 +25,6 @@ DATA_CLEANED_DIR = os.path.join(DATA_DIR, "cleaned")
 
 # Base de datos SQLite (capa de servicio). Artefacto derivado: no se versiona.
 DB_PATH = os.path.join(BASE_DIR, os.getenv("FARMAPREDICT_DB", os.path.join("data", "farmapredict.db")))
+
+# Artefactos de entrenamiento (.joblib y métricas), versionados en git
+MODELS_DIR = os.path.join(BASE_DIR, "models")
