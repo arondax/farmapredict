@@ -1,28 +1,16 @@
 """
-Acceso a datos del backend.
+Acceso a datos del backend: todo se lee de SQLite (src.persistencia, en solo lectura).
 
-Catálogo, vías e incidencias se leen de SQLite (src.persistencia, en solo lectura).
-El riesgo sigue leyendo el CSV hasta migrarlo. El resto del backend usa estas
-funciones y no sabe de dónde vienen los datos.
+El resto del backend usa estas funciones y no sabe de dónde vienen los datos.
+Para cargar la BD: src.cargar_catalogo, src.construir_incidencias y src.cargar_predicciones.
 """
 
 from collections import defaultdict
 from contextlib import closing
-import csv
 from functools import lru_cache
-import os
-from pathlib import Path
 import sqlite3
 
-import joblib
-
-from src.config import DATA_CLEANED_DIR
 from src.persistencia import conectar
-
-RUTA_RIESGO = os.path.join(DATA_CLEANED_DIR, "riesgo_linea_base.csv")
-RUTA_MODELO = os.path.join(
-    DATA_CLEANED_DIR, "..", "..", "models", "regresion_logistica_v0.joblib"
-)
 
 
 # --- Utilidades ---
@@ -32,6 +20,8 @@ def _consultar(sql: str, parametros: tuple = ()) -> list[sqlite3.Row]:
   """Ejecuta una consulta en solo lectura y devuelve todas las filas."""
   with closing(conectar(solo_lectura=True)) as conn:
     return conn.execute(sql, parametros).fetchall()
+
+
 # --- Carga (una vez por proceso; recargar() para refrescar) ---
 
 
@@ -88,61 +78,38 @@ def cargar_vias() -> dict[str, frozenset[str]]:
   return {nregistro: frozenset(v) for nregistro, v in vias.items()}
 
 
+def _modelo_actual() -> sqlite3.Row | None:
+  """El modelo entrenado más recientemente."""
+  filas = _consultar(
+      "SELECT version, entrenado_en, horizonte_dias FROM modelos"
+      " ORDER BY entrenado_en DESC LIMIT 1"
+  )
+  return filas[0] if filas else None
+
+
 @lru_cache(maxsize=1)
 def cargar_riesgo() -> dict[str, dict] | None:
-  """CN -> predicción de riesgo, o None si el modelo aún no ha generado el fichero."""
-  if not os.path.exists(RUTA_RIESGO):
+  """CN -> última predicción del modelo actual, o None si aún no hay predicciones."""
+  modelo = _modelo_actual()
+  if modelo is None:
     return None
-  with open(RUTA_RIESGO, encoding="utf-8", newline="") as f:
-    return {
-        fila["cn"]: {
-            "cn": fila["cn"],
-            "riesgo": float(fila["riesgo"]),
-            "nivel": fila["nivel"],
-            "horizonte_dias": int(fila["horizonte_dias"]),
-            "modelo": fila["modelo"],
-            "fecha_calculo": fila["fecha_calculo"],
-        }
-        for fila in csv.DictReader(f, delimiter=";")
-    }
+  filas = _consultar(
+      "SELECT cn, riesgo, nivel, horizonte_dias, modelo_version AS modelo, fecha_calculo"
+      " FROM predicciones WHERE modelo_version = ? AND fecha_calculo = ("
+      "   SELECT MAX(fecha_calculo) FROM predicciones WHERE modelo_version = ?)",
+      (modelo["version"], modelo["version"]),
+  )
+  return {f["cn"]: dict(f) for f in filas} or None
 
 
 @lru_cache(maxsize=1)
-def cargar_paquete_modelo(ruta: str | Path = RUTA_MODELO) -> dict:
-  """Carga el paquete del modelo desde .joblib, manteniendo compatibilidad si es un estimador suelto."""
-  ruta_path = Path(ruta)
-  if not ruta_path.exists():
-    return {
-        "version": "no_disponible",
-        "entrenado_en": None,
-        "horizonte_dias": None,
-        "features": None,
-        "metricas": {},
-        "modelo": None,
-    }
-
-  objeto = joblib.load(ruta_path)
-  if isinstance(objeto, dict) and "modelo" in objeto:
-    return objeto
-
-  return {
-      "version": "regresion_logistica_v0_sin_metadatos",
-      "entrenado_en": None,
-      "horizonte_dias": None,
-      "features": None,
-      "metricas": {},
-      "modelo": objeto,
-  }
-
-
 def info_modelo() -> dict:
-  """Metadatos resumidos del modelo para el endpoint /health."""
-  paquete = cargar_paquete_modelo()
-  return {
-      "version": paquete.get("version"),
-      "entrenado_en": paquete.get("entrenado_en"),
-      "horizonte_dias": paquete.get("horizonte_dias"),
-  }
+  """Metadatos del modelo actual para el endpoint /health."""
+  modelo = _modelo_actual()
+  if modelo is None:
+    return {"version": "no_disponible", "entrenado_en": None, "horizonte_dias": None}
+  return dict(modelo)
+
 
 def fechas_datos() -> dict[str, str | None]:
   """Fecha de los datos de cada carga correcta más reciente (para /health)."""
@@ -158,14 +125,15 @@ def fechas_datos() -> dict[str, str | None]:
       "psuministro": por_fuente.get("incidencias"),
   }
 
+
 def recargar() -> None:
-  """Vacía la caché para leer los últimos snapshots sin reiniciar el servidor."""
+  """Vacía la caché para releer la base de datos sin reiniciar el servidor."""
   for funcion in (
       cargar_presentaciones,
       cargar_problemas_activos,
       indice_por_dcp,
       cargar_vias,
       cargar_riesgo,
-      cargar_paquete_modelo,
+      info_modelo,
   ):
     funcion.cache_clear()

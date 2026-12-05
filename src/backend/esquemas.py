@@ -6,7 +6,7 @@ from pydantic import BaseModel
 
 class Salud(BaseModel):
   status: str
-  datos: dict[str, str]
+  datos: dict[str, str | None]
   modelo_disponible: bool
   modelo_version: str | None = None
   modelo_entrenado_en: str | None = None
