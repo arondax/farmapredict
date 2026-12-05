@@ -68,9 +68,11 @@ def extraer_presentaciones(
     fila = {campo: pres.get(campo) for campo in CAMPOS_BASICOS}
     fila["cn"] = pres.get("cn")
 
-    # 1. dcp.id -> dcp_id (conservar nombre exacto)
+    # 1. dcp.id -> dcp_id (conservar nombre exacto). Como texto: con nulos, pandas
+    #    lo pasaría a float ("250841000140103.0") y los ID SNOMED > 2**53 perderían dígitos.
     dcp = pres.get("dcp") or {}
-    fila["dcp_id"] = dcp.get("id")
+    fila["dcp_id"] = str(dcp["id"]) if dcp.get("id") is not None else None
+    fila["dcp_nombre"] = dcp.get("nombre")
 
     # 2-5. Variables booleanas constantes de /presentaciones
     for campo_bool in CAMPOS_PRESENTACION_BOOL:
