@@ -9,20 +9,16 @@ funciones y no sabe de dónde vienen los datos.
 from collections import defaultdict
 from contextlib import closing
 import csv
-from datetime import datetime
 from functools import lru_cache
 import os
 from pathlib import Path
 import sqlite3
-from zoneinfo import ZoneInfo
 
 import joblib
 
-from src.api.almacenamiento import fecha_de_snapshot, leer_snapshot, ultimo_snapshot
 from src.config import DATA_CLEANED_DIR
 from src.persistencia import conectar
 
-ZONA = ZoneInfo("Europe/Madrid")
 RUTA_RIESGO = os.path.join(DATA_CLEANED_DIR, "riesgo_linea_base.csv")
 RUTA_MODELO = os.path.join(
     DATA_CLEANED_DIR, "..", "..", "models", "regresion_logistica_v0.joblib"
@@ -36,13 +32,6 @@ def _consultar(sql: str, parametros: tuple = ()) -> list[sqlite3.Row]:
   """Ejecuta una consulta en solo lectura y devuelve todas las filas."""
   with closing(conectar(solo_lectura=True)) as conn:
     return conn.execute(sql, parametros).fetchall()
-
-
-def ms_a_fecha(ms: int | None) -> str | None:
-  """Epoch en milisegundos de CIMA -> fecha ISO en hora de Madrid."""
-  if ms is None:
-    return None
-  return datetime.fromtimestamp(ms / 1000, tz=ZONA).date().isoformat()
 # --- Carga (una vez por proceso; recargar() para refrescar) ---
 
 
