@@ -14,7 +14,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from xgboost import XGBClassifier
 
-from src.config import DATA_CLEANED_DIR
+from src.config import BASE_DIR, DATA_CLEANED_DIR, DATA_RAW_DIR
 
 # ---------------------------------------------------------
 # Configuración global y constantes
@@ -64,23 +64,46 @@ RUTA_MODELO_DEFECTO = str(MODELS_DIR / "regresion_logistica_v0.joblib")
 RUTA_METRICAS_TXT_DEFECTO = str(MODELS_DIR / "metricas_comparativa.txt")
 
 
-def obtener_hash_snapshot(ref: str = "snapshot") -> str:
-  """Obtiene el hash corto del commit de snapshot (o HEAD si no existe la rama)."""
-  candidatos = [ref, "snapshot", "origin/snapshot", "HEAD"]
-  for objetivo in candidatos:
-    try:
-      res = subprocess.run(
-          ["git", "rev-parse", "--short", objetivo],
-          capture_output=True,
-          text=True,
-          check=True,
-      )
-      hash_commit = res.stdout.strip()
-      if hash_commit:
-        return f"{objetivo} ({hash_commit})"
-    except Exception:
-      continue
-  return "desconocido"
+def _git(carpeta, *args):
+  """Ejecuta git en `carpeta` y devuelve la salida, o None si falla o sale vacía."""
+  try:
+    res = subprocess.run(
+        ["git", "-C", str(carpeta), *args],
+        capture_output=True, text=True, check=True,
+    )
+  except (OSError, subprocess.CalledProcessError):
+    return None
+  return res.stdout.strip() or None
+
+
+def obtener_commit_datos() -> str:
+  """
+  Commit del worktree de snapshots del que se leen los datos (FARMAPREDICT_RAW_DIR).
+
+  Devuelve 'datos-v1.0 (abc1234)' si HEAD tiene tag, 'abc1234' si no, con
+  '-dirty' si el worktree tiene cambios. Devuelve 'desconocido' si la carpeta
+  no es un repo git o es el propio repo de código (no hay .env): nunca cae
+  al commit del código.
+  """
+  raiz = _git(DATA_RAW_DIR, "rev-parse", "--show-toplevel")
+  if raiz is None or Path(raiz).resolve() == Path(BASE_DIR).resolve():
+    return "desconocido"
+  sha = _git(raiz, "rev-parse", "--short", "HEAD")
+  if sha is None:
+    return "desconocido"
+  tag = _git(raiz, "describe", "--tags", "--exact-match")
+  sucio = _git(raiz, "status", "--porcelain")
+  version = f"{tag} ({sha})" if tag else sha
+  return f"{version}-dirty" if sucio else version
+
+
+def obtener_commit_codigo() -> str:
+  """Commit del repo de código, con '-dirty' si hay cambios sin commitear en src/."""
+  sha = _git(BASE_DIR, "rev-parse", "--short", "HEAD")
+  if sha is None:
+    return "desconocido"
+  sucio = _git(BASE_DIR, "status", "--porcelain", "--untracked-files=no", "--", "src")
+  return f"{sha}-dirty" if sucio else sha
 
 
 def cargar_datos(
@@ -372,16 +395,18 @@ def evaluar_comparativa_y_guardar_txt(
     test: pd.DataFrame,
     metricas_lr: dict,
     ruta_txt: str = RUTA_METRICAS_TXT_DEFECTO,
-    ref_snapshot: str = "snapshot",
+    
 ) -> dict:
   """Evalúa XGBoost frente a Regresión Logística y exporta el resumen con el hash del snapshot a un .txt."""
   os.makedirs(os.path.dirname(ruta_txt), exist_ok=True)
-  hash_snapshot = obtener_hash_snapshot(ref_snapshot)
+  hash_snapshot = obtener_commit_datos()
 
   modelo_xgb = crear_pipeline_xgboost(train.y)
   modelo_xgb.fit(train[FEATURES], train.y)
   p_xgb = modelo_xgb.predict_proba(test[FEATURES])[:, 1]
   pr_auc_xgb = float(average_precision_score(test.y, p_xgb))
+  
+  commit_codigo = obtener_commit_codigo()
 
   top100_xgb = (
       test.assign(p=p_xgb)
@@ -396,6 +421,7 @@ def evaluar_comparativa_y_guardar_txt(
       "pr_auc_modelo": pr_auc_xgb,
       "precision_top100": prec_top100_xgb,
       "snapshot_commit": hash_snapshot,
+      "codigo_commit": commit_codigo,
   }
 
   # Importancias de variables en XGBoost
@@ -408,7 +434,8 @@ def evaluar_comparativa_y_guardar_txt(
       "  EVALUACIÓN COMPARATIVA DE MODELOS - FARMAPREDICT",
       "========================================================",
       f"Fecha ejecución  : {datetime.now(timezone.utc).isoformat()}",
-      f"Commit snapshot  : {hash_snapshot}",
+      f"Commit datos     : {hash_snapshot}",
+      f"Commit código    : {commit_codigo}",
       f"Horizonte (días) : {HORIZONTE}",
       f"Filas train      : {len(train)} | Filas test: {len(test)}",
       f"Prevalencia test : {test.y.mean():.4f}",
@@ -495,7 +522,7 @@ def exportar_artefactos(
       "version": "regresion_logistica_v0",
       "entrenado_en": datetime.now(timezone.utc).isoformat(),
       "fecha_calculo": str(fecha_calc.date()),
-      "snapshot_commit": snapshot_commit or obtener_hash_snapshot(),
+      "snapshot_commit": snapshot_commit or obtener_commit_datos(),
       "horizonte_dias": HORIZONTE,
       "features": list(FEATURES),
       "metricas": metricas or {},
