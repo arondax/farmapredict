@@ -114,3 +114,26 @@ def guardar_raw(registros: list[dict], nombre: str, subcarpeta: str = "cima") ->
         json.dump(registros, f, ensure_ascii=False)
     os.replace(tmp, ruta)
     return ruta
+
+
+def ultimo_snapshot(nombre: str, subcarpeta: str = "cima") -> str:
+    """Ruta del snapshot más reciente de `nombre` (cualquier día). Falla si no hay ninguno."""
+    carpeta = os.path.join(DATA_RAW_DIR, subcarpeta)
+    archivos = sorted(glob.glob(os.path.join(carpeta, f"{_slug(nombre)}_*.json")))
+    if not archivos:
+        raise FileNotFoundError(
+            f"No hay snapshot de '{nombre}' en {carpeta}. "
+            f"Ejecuta: python -m src.snapshot_diario {nombre}"
+        )
+    return archivos[-1]
+
+
+def leer_snapshot(ruta: str) -> list[dict]:
+    with open(ruta, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def fecha_de_snapshot(ruta: str) -> str:
+    """psuministro_20261105_160540.json -> '2026-11-05'"""
+    fecha = os.path.basename(ruta).rsplit("_", 2)[1]
+    return f"{fecha[:4]}-{fecha[4:6]}-{fecha[6:]}"
