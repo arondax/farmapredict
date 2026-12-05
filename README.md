@@ -255,7 +255,8 @@ También escribe `models/metricas_comparativa.txt` con la comparativa entre la r
 ### 5. Arrancar la API
 
 ```bash
-python -m uvicorn src.backend.main:app --reload
+python -m src.cargar_catalogo
+uvicorn src.backend.main:app --reload
 ```
 
 - API en `http://127.0.0.1:8000`.
