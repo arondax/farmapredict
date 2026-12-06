@@ -204,10 +204,17 @@ farmapredict/
 
 Todos los comandos se lanzan desde la raíz del repositorio y con el entorno virtual activado.
 
-### Requisitos
+### Requisitos (con Docker, recomendado)
 
-- **Python 3.11** (obligatorio). Las versiones de `requirements.txt` están probadas con 3.11; con versiones más nuevas, pip puede intentar compilar dependencias sin wheel precompilado, y eso falla en Windows sin compilador de C.
+- **Docker** con Docker Compose v2 (`docker compose version`).
+  - Windows/macOS: [Docker Desktop](https://docs.docker.com/desktop/). En Windows necesita WSL2 (`wsl --install`).
+  - Linux: `curl -fsSL https://get.docker.com | sudo sh`
+- **make**
+  - Windows: `winget install ezwinports.make` (abrir una terminal nueva después)
+  - Linux: `sudo apt install make` · macOS: `xcode-select --install`
 - Git.
+
+Con eso, `make up` levanta todo. Python 3.11 solo hace falta para el flujo sin Docker (ver más abajo).
 
 ### 1. Clonar e instalar
 
