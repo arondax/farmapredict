@@ -25,7 +25,12 @@ EOF
 
 if [ "${FORZAR_CARGA:-0}" != "1" ] && hay_catalogo; then
     echo "La BD ya tiene catálogo: no se recarga (make datos para forzarlo)."
-    exit 0
+else
+    echo "== Paso 3: datos limpios y catálogo"
+    python -m src.persistencia
+    python -m src.main
+    python -m src.construir_incidencias
+    python -m src.cargar_catalogo
 fi
 
 echo "== Paso 3: datos limpios y catálogo"

@@ -241,7 +241,7 @@ make up
 |---|---|
 | `make up` | Construye la imagen y levanta datos → api → dashboard. Tras cambiar código, basta con volver a lanzarlo |
 | `make down` | Para los contenedores. La BD se conserva en el volumen |
-| `make datos` | Recarga la BD aunque ya tenga datos y reinicia la API |
+| `make datos` | Recarga la BD aunque ya tenga datos y reinicia la API. Usar al cambiar de versión de datos (p. ej. de `datos-v1.0` a `datos-v2.0`) o si cambia el esquema de la BD |
 | `make test` | Ejecuta los tests dentro de la imagen |
 | `make logs` / `make ps` | Logs en vivo / estado de los contenedores |
 | `make limpiar` | Borra contenedores **y el volumen de la BD** (se regenera en el siguiente `make up`) |
