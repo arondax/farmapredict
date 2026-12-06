@@ -33,12 +33,6 @@ else
     python -m src.cargar_catalogo
 fi
 
-echo "== Paso 3: datos limpios y catálogo"
-python -m src.persistencia
-python -m src.main
-python -m src.construir_incidencias
-python -m src.cargar_catalogo
-
 echo "== Paso 4: predicciones"
 # Solo se cargan si están los artefactos del último entrenamiento (.joblib y CSV de riesgo).
 # Sin ellos la API funciona igual, pero /medicamentos/{cn}/riesgo devuelve 503.
