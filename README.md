@@ -4,7 +4,7 @@ Predicción de desabastecimientos de medicamentos y recomendación de sustitutiv
 
 > Proyecto del Curso de Especialización en Inteligencia Artificial y Big Data (Planeta FP) · Módulo C088 · Semestre 2609
 >
-> **Estado:** Fase NF3 completada: producto funcional en local (ingesta, modelo de línea base, API REST y dashboard).
+> **Estado:** NF3 completada. NF4 en curso: persistencia en SQLite y entorno reproducible con Docker Compose (`make up`).
 
 ## Objetivo
 
@@ -14,7 +14,7 @@ Construir una plataforma que permita estimar el riesgo de desabastecimiento de u
 
 1. El clasificador supera en PR-AUC a una línea base ingenua (tasa histórica de incidencias por código ATC / VTM). **[Cumplido en NF3]**
 2. El recomendador propone al menos un sustitutivo para la mayoría de los medicamentos con problema de suministro. **[Cumplido en NF3]**: de los 930 CN con problema activo (snapshot del 12/11/2026), el 77 % tiene al menos un sustituto equivalente (mismo DCP) y el 90 % tiene al menos un sustituto o una alternativa.
-3. Todo el sistema se levanta con un único `docker compose up`. **[Previsto para NF4]**
+3. Todo el sistema se levanta con un único comando: `make up` (Docker Compose). **[Cumplido en NF4]**
 
 ## Problema
 
@@ -60,13 +60,13 @@ Los sustitutivos que recomiende el sistema son **informativos**: la decisión fi
 | API | FastAPI | FastAPI: salud, búsqueda, ficha, sustitutos y riesgo (`src/backend/`) |
 | Dashboard | Streamlit | Streamlit: búsqueda, ficha, sustitutos y riesgo, consumiendo la API (`src/frontend/app.py`) |
 | Tests | PyTest | Tests de la API, de la persistencia, de las cargas y de los artefactos de entrenamiento (`tests/`), con datos de ejemplo |
-| Entorno | Docker Compose | Entorno virtual de Python. Docker Compose, en NF4 |
+| Entorno | Docker Compose | **Docker Compose** (`compose.yaml`, `Makefile`): una imagen para tres servicios (`datos`, `api`, `dashboard`) y la BD en el volumen `farmapredict_bd`. Se levanta con `make up`. El entorno virtual de Python sigue disponible como alternativa |
 
 Prophet, Qdrant/embeddings y PySpark forman parte de la ampliación (ver Alcance). Entorno base: Python 3.11.
 
 ### Persistencia (SQLite)
 
-La API no lee ficheros: todo lo que sirve sale de `data/farmapredict.db`, que se abre en solo lectura. Los scripts del pipeline la rellenan:
+Con Docker, la BD vive en el volumen `farmapredict_bd` (`/app/data/bd/farmapredict.db` dentro del contenedor) y sobrevive a `make down`.
 
 | Tabla | La escribe | Contenido |
 |---|---|---|
@@ -109,11 +109,11 @@ Cada ejecución de `src.api.entrenar` tiene un **sello UTC** (p. ej. `20261205T1
 
 - `models/regresion_logistica_v0_<sello>.joblib`: paquete con el pipeline entrenado (Imputer + Scaler + LogisticRegression) y sus metadatos (versión, fecha de entrenamiento, variables, métricas, commit de datos).
 - `models/metricas_comparativa_<sello>.txt`: comparativa entre la regresión logística y XGBoost, con los commits de datos y código.
-- `data/cleaned/riesgo_linea_base_<sello>.csv`: predicciones con el nivel de riesgo (`alto`, `medio`, `bajo`) asignado por percentiles. Se cargan en la BD con `src.cargar_predicciones`.
+- `models/riesgo_linea_base_<sello>.csv`: predicciones con el nivel de riesgo (`alto`, `medio`, `bajo`) asignado por percentiles. Se cargan en la BD con `src.cargar_predicciones`.
 
 La versión del modelo es `regresion_logistica_v0+<sello>`: única por entrenamiento.
 
-**Solo se suben a git los artefactos de un entrenamiento cuyo "Commit código" no lleve `-dirty`.** Los entrenamientos de prueba se borran de `models/`.
+**Solo se suben a git los artefactos de un entrenamiento cuyo "Commit código" no lleve `-dirty`, y siempre los tres juntos** (`.joblib`, métricas y CSV de riesgo): sin el CSV, `make up` no puede cargar las predicciones y `/riesgo` devuelve 503. Los entrenamientos de prueba se borran de `models/`.
 
 ## Limitaciones conocidas
 
@@ -132,7 +132,7 @@ Resumen. El detalle (causa, cifras, impacto y solución prevista) está en [docs
 
 **Etiqueta:** se considera desabastecimiento cuando existe un problema de suministro activo para el medicamento en los 30 días posteriores a la fecha de referencia (sujeto a lo que devuelva CIMA).
 
-Los datasets **no se versionan** en el repositorio (`data/` está en `.gitignore`). Tampoco la base de datos `data/farmapredict.db`: es un artefacto derivado que se regenera con los pasos 3 y 4 de "Cómo ejecutarlo".
+Los datasets **no se versionan** en el repositorio (`data/` está en `.gitignore`). Tampoco la base de datos: es un artefacto derivado que se regenera con los pasos 3 y 4 de "Sin Docker", o con `make datos`.
 
 | Fichero en `snapshots` (`raw/cima/`) | Contenido |
 |---|---|
@@ -159,7 +159,8 @@ farmapredict/
 ├── docs/                          # documentación, entregables, contrato de la API y limitaciones
 ├── models/                        # artefactos de entrenamiento, uno por ejecución (<sello> UTC)
 │   ├── regresion_logistica_v0_<sello>.joblib
-│   └── metricas_comparativa_<sello>.txt
+│   ├── metricas_comparativa_<sello>.txt
+│   └── riesgo_linea_base_<sello>.csv
 ├── src/
 │   ├── config.py                  # rutas y configuración (.env)
 │   ├── persistencia.py            # SQLite: esquema, conexión y registro de cargas
@@ -190,6 +191,13 @@ farmapredict/
 ├── pytest.ini
 ├── requirements.txt
 ├── .env.example
+├── docker/
+│   └── preparar_datos.sh          # rellena la BD del volumen (pasos 3 y 4) antes de arrancar la API
+├── Dockerfile                     # imagen única para datos, api y dashboard
+├── compose.yaml                   # servicios, volumen de la BD y orden de arranque
+├── Makefile                       # make up / down / datos / test / limpiar
+├── .dockerignore
+├── .gitattributes                 # fuerza LF en .sh, Makefile y Dockerfile
 └── README.md
 ```
 
@@ -202,13 +210,47 @@ farmapredict/
 
 ## Cómo ejecutarlo
 
-Todos los comandos se lanzan desde la raíz del repositorio y con el entorno virtual activado.
+Todos los comandos se lanzan desde la raíz del repositorio.
 
-### Requisitos
+### Con Docker (recomendado)
 
-- **Python 3.11** (obligatorio). Las versiones de `requirements.txt` están probadas con 3.11; con versiones más nuevas, pip puede intentar compilar dependencias sin wheel precompilado, y eso falla en Windows sin compilador de C.
-- Git.
+**Requisitos**
 
+- **Docker** con Docker Compose v2 (`docker compose version`).
+  - Windows/macOS: [Docker Desktop](https://docs.docker.com/desktop/). En Windows necesita WSL2 (`wsl --install`). Docker Desktop tiene que estar abierto.
+  - Linux: `curl -fsSL https://get.docker.com | sudo sh`
+- **make**
+  - Windows: `winget install ezwinports.make`. Después hay que abrir una terminal nueva (si es la de VS Code, reiniciar VS Code). Si `make` sigue sin reconocerse, añadir `%LOCALAPPDATA%\Microsoft\WinGet\Links` al PATH de usuario.
+  - Linux: `sudo apt install make` · macOS: `xcode-select --install`
+- **Git**: el repo tiene que estar clonado con git, no descargado como zip, porque `make up` crea el worktree de datos.
+
+**Arrancar**
+
+```bash
+git clone https://github.com/arondax/farmapredict.git
+cd farmapredict
+make up
+```
+
+- API: http://localhost:8000/docs · Dashboard: http://localhost:8501
+- La primera vez tarda unos minutos: descarga la imagen base, instala las dependencias, crea el worktree de `datos-v1.0` si no existe y carga la BD. Las siguientes veces arranca en segundos y no recarga la BD.
+- Si no hay un entrenamiento completo subido en `models/`, la API funciona igual pero `/medicamentos/{cn}/riesgo` devuelve 503.
+- Docker solo lee `FARMAPREDICT_RAW_DIR` del `.env`; `FARMAPREDICT_DB` no se usa, porque la BD va siempre en el volumen.
+
+| Comando | Qué hace |
+|---|---|
+| `make up` | Construye la imagen y levanta datos → api → dashboard. Tras cambiar código, basta con volver a lanzarlo |
+| `make down` | Para los contenedores. La BD se conserva en el volumen |
+| `make datos` | Recarga la BD aunque ya tenga datos y reinicia la API. Usar al cambiar de versión de datos (p. ej. de `datos-v1.0` a `datos-v2.0`) o si cambia el esquema de la BD |
+| `make test` | Ejecuta los tests dentro de la imagen |
+| `make logs` / `make ps` | Logs en vivo / estado de los contenedores |
+| `make limpiar` | Borra contenedores **y el volumen de la BD** (se regenera en el siguiente `make up`) |
+
+No pongáis el repo en una carpeta sincronizada (OneDrive, Google Drive): Docker puede leer vacíos los ficheros que el sincronizador no ha descargado.
+
+### Sin Docker (entorno virtual)
+
+**Requisitos:** **Python 3.11** (obligatorio) y Git. Las versiones de `requirements.txt` están probadas con 3.11; con versiones más nuevas, pip puede intentar compilar dependencias sin wheel precompilado, y eso falla en Windows sin compilador de C. A partir de aquí, todos los comandos se lanzan con el entorno virtual activado.
 ### 1. Clonar e instalar
 
 Windows (PowerShell):
@@ -275,7 +317,7 @@ python -m src.cargar_catalogo          # → tablas presentaciones y vias_medica
 ### 4. Entrenar el modelo y cargar sus predicciones
 
 ```bash
-python -m src.api.entrenar             # → artefactos con sello en models/ y data/cleaned/
+python -m src.api.entrenar             # → artefactos con sello en models/
 python -m src.cargar_predicciones      # → tablas modelos y predicciones (entrenamiento más reciente)
 ```
 
@@ -288,10 +330,6 @@ Si no hay predicciones cargadas, la API funciona, pero `/medicamentos/{cn}/riesg
 ### 5. Arrancar la API
 
 ```bash
-python -m src.main
-python -m src.construir_incidencias
-python -m src.cargar_catalogo
-python -m pytest -q
 uvicorn src.backend.main:app --reload
 ```
 
