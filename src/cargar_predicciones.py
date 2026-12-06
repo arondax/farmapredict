@@ -3,7 +3,7 @@ Registra el modelo entrenado y sus predicciones en SQLite.  ->  python -m src.ca
 
 Lee los dos artefactos que genera entrenar.exportar_artefactos:
 - models/regresion_logistica_v0.joblib    (paquete con version, entrenado_en, métricas...)
-- data/cleaned/riesgo_linea_base.csv      (una predicción por CN)
+- models/riesgo_linea_base.csv      (una predicción por CN)
 
 Comprueba que los dos salen del mismo entrenamiento antes de escribir nada.
 Se ejecuta después de cada reentreno; repetirlo con los mismos artefactos no duplica nada.
@@ -14,7 +14,7 @@ import os
 
 import joblib
 
-from src.config import BASE_DIR, DATA_CLEANED_DIR
+from src.config import BASE_DIR
 from src.persistencia import (
     conectar,
     guardar_modelo,
@@ -26,8 +26,8 @@ from src.api.artefactos import de_sello, ultimos
 from src.config import BASE_DIR
 import sys
 
-RUTA_MODELO = os.path.join(BASE_DIR, "models", "regresion_logistica_v0.joblib")
-RUTA_RIESGO = os.path.join(DATA_CLEANED_DIR, "riesgo_linea_base.csv")
+#RUTA_MODELO = os.path.join(BASE_DIR, "models", "regresion_logistica_v0.joblib")
+#RUTA_RIESGO = os.path.join(MODELS_DIR, "riesgo_linea_base.csv")
 CLAVES_PAQUETE = ("version", "entrenado_en", "fecha_calculo", "horizonte_dias", "features")
 
 

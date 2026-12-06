@@ -4,7 +4,7 @@ Nombres de los artefactos de cada entrenamiento.
 Cada ejecución de entrenar.py tiene un sello UTC (p. ej. 20261205T170154Z) que aparece en:
 - models/regresion_logistica_v0_<sello>.joblib     (paquete del modelo)
 - models/metricas_comparativa_<sello>.txt          (comparativa RL vs XGBoost)
-- data/cleaned/riesgo_linea_base_<sello>.csv       (predicciones)
+- models/riesgo_linea_base_<sello>.csv       (predicciones)
 - la versión del modelo: regresion_logistica_v0+<sello>
 
 Así los ficheros no se sobrescriben (queda histórico), la versión es única por
@@ -17,7 +17,7 @@ import glob
 import os
 import re
 
-from src.config import DATA_CLEANED_DIR, MODELS_DIR
+from src.config import MODELS_DIR
 
 PREFIJO_MODELO = "regresion_logistica_v0"
 FORMATO_SELLO = "%Y%m%dT%H%M%SZ"
@@ -47,7 +47,7 @@ class Artefactos:
 
     @property
     def riesgo(self) -> str:
-        return os.path.join(DATA_CLEANED_DIR, f"riesgo_linea_base_{self.sello}.csv")
+        return os.path.join(MODELS_DIR, f"riesgo_linea_base_{self.sello}.csv")
 
 
 def nuevos() -> Artefactos:

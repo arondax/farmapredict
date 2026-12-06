@@ -104,7 +104,6 @@ def test_sin_rutas_carga_el_entrenamiento_mas_reciente(bd, monkeypatch):
     from src.api import artefactos as mod
 
     monkeypatch.setattr(mod, "MODELS_DIR", str(bd))
-    monkeypatch.setattr(mod, "DATA_CLEANED_DIR", str(bd))
     for sello, fecha in [("20261205T100000Z", "2026-12-05"), ("20261206T100000Z", "2026-12-06")]:
         a = mod.Artefactos(sello)
         ruta_modelo, ruta_riesgo = _artefactos(bd, _paquete(a.version, a.entrenado_en, fecha))
