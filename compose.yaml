@@ -1,0 +1,75 @@
+# FarmaPredict con Docker Compose. Se arranca con: make up
+#
+#   datos      (una sola vez por arranque) rellena la BD SQLite del volumen y termina
+#   api        FastAPI en http://localhost:8000  (arranca cuando datos termina bien)
+#   dashboard  Streamlit en http://localhost:8501 (arranca cuando la api está sana)
+
+name: farmapredict
+
+services:
+  datos:
+    build: .
+    image: farmapredict:local
+    command: ["sh", "docker/preparar_datos.sh"]
+    environment:
+      FARMAPREDICT_DB: data/bd/farmapredict.db
+      FARMAPREDICT_RAW_DIR: /snapshots/raw
+      FORZAR_CARGA: ${FORZAR_CARGA:-0}
+    volumes:
+      - farmapredict_bd:/app/data/bd
+      # Snapshots de CIMA del host (worktree en datos-v1.0), en solo lectura
+      - ${FARMAPREDICT_RAW_DIR:-../farmapredict-snapshots/raw}:/snapshots/raw:ro
+
+  api:
+    build: .
+    image: farmapredict:local
+    command: ["python", "-m", "uvicorn", "src.backend.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      FARMAPREDICT_DB: data/bd/farmapredict.db
+    volumes:
+      # Sin :ro a propósito: la BD está en modo WAL y el lector necesita crear el fichero -shm
+      - farmapredict_bd:/app/data/bd
+    ports:
+      - "8000:8000"
+    depends_on:
+      datos:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
+  dashboard:
+    build: .
+    image: farmapredict:local
+    command:
+      - python
+      - -m
+      - streamlit
+      - run
+      - src/frontend/app.py
+      - --server.address=0.0.0.0
+      - --server.port=8501
+      - --server.headless=true
+      - --browser.gatherUsageStats=false
+    environment:
+      API_URL: http://api:8000
+    ports:
+      - "8501:8501"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+
+volumes:
+  farmapredict_bd:
+    name: farmapredict_bd
