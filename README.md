@@ -4,7 +4,7 @@ Predicción de desabastecimientos de medicamentos y recomendación de sustitutiv
 
 > Proyecto del Curso de Especialización en Inteligencia Artificial y Big Data (Planeta FP) · Módulo C088 · Semestre 2609
 >
-> **Estado:** Fase NF3 completada: producto funcional en local (ingesta, modelo de línea base, API REST y dashboard).
+> **Estado:** NF3 completada. NF4 en curso: persistencia en SQLite y entorno reproducible con Docker Compose (`make up`).
 
 ## Objetivo
 
@@ -14,7 +14,7 @@ Construir una plataforma que permita estimar el riesgo de desabastecimiento de u
 
 1. El clasificador supera en PR-AUC a una línea base ingenua (tasa histórica de incidencias por código ATC / VTM). **[Cumplido en NF3]**
 2. El recomendador propone al menos un sustitutivo para la mayoría de los medicamentos con problema de suministro. **[Cumplido en NF3]**: de los 930 CN con problema activo (snapshot del 12/11/2026), el 77 % tiene al menos un sustituto equivalente (mismo DCP) y el 90 % tiene al menos un sustituto o una alternativa.
-3. Todo el sistema se levanta con un único `docker compose up`. **[Previsto para NF4]**
+3. Todo el sistema se levanta con un único comando: `make up` (Docker Compose). **[Cumplido en NF4]**
 
 ## Problema
 
@@ -54,15 +54,29 @@ Los sustitutivos que recomiende el sistema son **informativos**: la decisión fi
 | Pieza | Diseño (Fase 1) | Implementado en NF3 |
 |---|---|---|
 | Ingesta | Airflow + Python | Python + **GitHub Actions con cron** (el plan B de la Fase 1). Snapshot diario de problemas de suministro en la rama `snapshots` |
-| Almacenamiento | PostgreSQL | Ficheros (raw en la rama `snapshots`, limpio en `data/cleaned/`) servidos a través de `src/backend/datos.py`. PostgreSQL, en NF4 |
+| Almacenamiento | PostgreSQL | **SQLite** (`data/farmapredict.db`, `src/persistencia.py`): catálogo, incidencias, modelos, predicciones y registro de cargas. La API lee solo de la BD. Los CSV de `data/cleaned/` siguen siendo la entrada del entrenamiento. PostgreSQL no se implementa (justificado en la memoria) |
 | Modelo de riesgo | XGBoost + regresión logística como baseline | Regresión logística (imputación de nulos + escalado estándar). XGBoost, en NF4 |
 | Recomendador | Reglas de equivalencia | Sustitutos por DCP + alternativas por principio activo y vía de administración |
 | API | FastAPI | FastAPI: salud, búsqueda, ficha, sustitutos y riesgo (`src/backend/`) |
 | Dashboard | Streamlit | Streamlit: búsqueda, ficha, sustitutos y riesgo, consumiendo la API (`src/frontend/app.py`) |
-| Tests | PyTest | Tests de la API con datos de ejemplo (`tests/test_api.py`) |
-| Entorno | Docker Compose | Entorno virtual de Python. Docker Compose, en NF4 |
+| Tests | PyTest | Tests de la API, de la persistencia, de las cargas y de los artefactos de entrenamiento (`tests/`), con datos de ejemplo |
+| Entorno | Docker Compose | **Docker Compose** (`compose.yaml`, `Makefile`): una imagen para tres servicios (`datos`, `api`, `dashboard`) y la BD en el volumen `farmapredict_bd`. Se levanta con `make up`. El entorno virtual de Python sigue disponible como alternativa |
 
 Prophet, Qdrant/embeddings y PySpark forman parte de la ampliación (ver Alcance). Entorno base: Python 3.11.
+
+### Persistencia (SQLite)
+
+Con Docker, la BD vive en el volumen `farmapredict_bd` (`/app/data/bd/farmapredict.db` dentro del contenedor) y sobrevive a `make down`.
+
+| Tabla | La escribe | Contenido |
+|---|---|---|
+| `presentaciones`, `vias_medicamento` | `src.cargar_catalogo` | Catálogo limpio (desde `data/cleaned/presentaciones.csv`, el mismo que usa el entrenamiento) |
+| `incidencias` | `src.construir_incidencias` | Episodios de problemas de suministro (las mismas filas que `incidencias.csv`, más fecha de fin prevista y observaciones) |
+| `modelos` | `src.cargar_predicciones` | Versión, fecha de entrenamiento, variables, métricas y commit de datos de cada modelo |
+| `predicciones` | `src.cargar_predicciones` | Riesgo por CN, con versión del modelo y fecha de cálculo. Se acumulan: queda el histórico |
+| `cargas` | todas las anteriores | Registro de cada carga: fuente, fichero de origen, fecha de los datos, estado (`ok` / `error`) y nº de registros |
+
+Cada carga es atómica: si falla a mitad, la tabla se queda como estaba y la carga queda registrada como `error`. La API sirve las predicciones del modelo entrenado más recientemente.
 
 ## Modelo de línea base (NF3)
 
@@ -80,7 +94,7 @@ La evaluación se hizo con un **split temporal estricto**: las últimas 4 semana
 - **PR-AUC regresión logística (modelo):** **<x>**
 - **Precisión Top 100 semanal:** <x>
 
-**Reproducibilidad.** Métricas obtenidas con los datos `datos-v1.0` (`3c345d6`) y el código `<sha código>`, siguiendo los pasos 2 a 4 de "Cómo ejecutarlo". Ambos commits quedan registrados en `models/metricas_comparativa.txt`; si la línea "Commit datos" no muestra `datos-v1.0` o lleva `-dirty`, los datos no son los fijados y las cifras no tienen por qué coincidir.
+**Reproducibilidad.** Métricas obtenidas con los datos `datos-v1.0` (`3c345d6`) y el código `<sha código>`, siguiendo los pasos 2 a 4 de "Cómo ejecutarlo". Cada entrenamiento genera su propio `models/metricas_comparativa_<sello>.txt`, donde quedan registrados la versión del modelo y ambos commits. Las métricas oficiales son las del fichero cuya versión coincide con la que muestra `/health`. Si la línea "Commit datos" no muestra `datos-v1.0`, o alguna de las dos lleva `-dirty`, las cifras no son reproducibles.
 
 ### Coeficientes clave
 
@@ -91,8 +105,15 @@ Las **15 variables** definidas en `FEATURES` aportan información al modelo tras
 
 ### Artefactos generados
 
-- `data/cleaned/riesgo_linea_base.csv`: predicciones con el nivel de riesgo (`alto`, `medio`, `bajo`) asignado por percentiles, para consumo directo de la API.
-- `models/regresion_logistica_v0.joblib`: binario del pipeline completo entrenado (Imputer + Scaler + LogisticRegression).
+Cada ejecución de `src.api.entrenar` tiene un **sello UTC** (p. ej. `20261205T171756Z`) que aparece en todos sus artefactos, así que no se sobrescriben y queda histórico:
+
+- `models/regresion_logistica_v0_<sello>.joblib`: paquete con el pipeline entrenado (Imputer + Scaler + LogisticRegression) y sus metadatos (versión, fecha de entrenamiento, variables, métricas, commit de datos).
+- `models/metricas_comparativa_<sello>.txt`: comparativa entre la regresión logística y XGBoost, con los commits de datos y código.
+- `models/riesgo_linea_base_<sello>.csv`: predicciones con el nivel de riesgo (`alto`, `medio`, `bajo`) asignado por percentiles. Se cargan en la BD con `src.cargar_predicciones`.
+
+La versión del modelo es `regresion_logistica_v0+<sello>`: única por entrenamiento.
+
+**Solo se suben a git los artefactos de un entrenamiento cuyo "Commit código" no lleve `-dirty`, y siempre los tres juntos** (`.joblib`, métricas y CSV de riesgo): sin el CSV, `make up` no puede cargar las predicciones y `/riesgo` devuelve 503. Los entrenamientos de prueba se borran de `models/`.
 
 ## Limitaciones conocidas
 
@@ -111,7 +132,7 @@ Resumen. El detalle (causa, cifras, impacto y solución prevista) está en [docs
 
 **Etiqueta:** se considera desabastecimiento cuando existe un problema de suministro activo para el medicamento en los 30 días posteriores a la fecha de referencia (sujeto a lo que devuelva CIMA).
 
-Los datasets **no se versionan** en el repositorio (`data/` está en `.gitignore`).
+Los datasets **no se versionan** en el repositorio (`data/` está en `.gitignore`). Tampoco la base de datos: es un artefacto derivado que se regenera con los pasos 3 y 4 de "Sin Docker", o con `make datos`.
 
 | Fichero en `snapshots` (`raw/cima/`) | Contenido |
 |---|---|
@@ -136,14 +157,19 @@ farmapredict/
 ├── .github/workflows/
 │   └── snapshot_psuministro.yml   # snapshot diario de /psuministro (cron)
 ├── docs/                          # documentación, entregables, contrato de la API y limitaciones
-├── models/                        # modelos entrenados (.joblib)
-│   └── regresion_logistica_v0.joblib
+├── models/                        # artefactos de entrenamiento, uno por ejecución (<sello> UTC)
+│   ├── regresion_logistica_v0_<sello>.joblib
+│   ├── metricas_comparativa_<sello>.txt
+│   └── riesgo_linea_base_<sello>.csv
 ├── src/
 │   ├── config.py                  # rutas y configuración (.env)
+│   ├── persistencia.py            # SQLite: esquema, conexión y registro de cargas
 │   ├── main.py                    # pipeline de presentaciones: raw → cleaned
 │   ├── snapshot_diario.py         # descarga un endpoint paginado de CIMA (raw)
 │   ├── backfill_psuministro.py    # backfill del último episodio por CN (ejecutado una vez)
-│   ├── construir_incidencias.py   # genera data/cleaned/incidencias.csv
+│   ├── construir_incidencias.py   # genera incidencias.csv y la tabla incidencias
+│   ├── cargar_catalogo.py         # presentaciones.csv → tablas presentaciones y vias_medicamento
+│   ├── cargar_predicciones.py     # artefactos de un entrenamiento → tablas modelos y predicciones
 │   ├── api/                       # cliente de CIMA, transformaciones y entrenamiento
 │   │   ├── api.py                 # cliente HTTP con reintentos y paginación
 │   │   ├── esquemas_respuesta.py  # modelos Pydantic de las respuestas de CIMA
@@ -151,19 +177,27 @@ farmapredict/
 │   │   ├── transformaciones.py    # JSON de CIMA → tabla plana
 │   │   ├── limpieza_medicamentos.py
 │   │   ├── incidencias.py         # une snapshots y backfill en episodios
-│   │   └── entrenar.py            # entrenamiento y evaluación del modelo (NF3)
+│   │   ├── artefactos.py          # nombres con sello de los artefactos de entrenamiento
+│   │   └── entrenar.py            # entrenamiento y evaluación del modelo
 │   ├── backend/                   # API REST (FastAPI)
 │   │   ├── main.py                # punto de entrada: carga los datos al arrancar
 │   │   ├── rutas.py               # endpoints HTTP (sin lógica de negocio)
 │   │   ├── esquemas.py            # modelos de respuesta (contrato de la API)
 │   │   ├── servicios.py           # búsqueda, ficha, sustitutos y riesgo
-│   │   └── datos.py               # acceso a datos (hoy ficheros; PostgreSQL en NF4)
+│   │   └── datos.py               # acceso a datos: lee solo de SQLite (solo lectura)
 │   └── frontend/
 │       └── app.py                 # dashboard Streamlit (consume la API)
-├── tests/
-│   └── test_api.py                # tests de la API con datos de ejemplo
+├── tests/                         # PyTest con datos de ejemplo (no necesitan snapshots ni modelo)
+├── pytest.ini
 ├── requirements.txt
 ├── .env.example
+├── docker/
+│   └── preparar_datos.sh          # rellena la BD del volumen (pasos 3 y 4) antes de arrancar la API
+├── Dockerfile                     # imagen única para datos, api y dashboard
+├── compose.yaml                   # servicios, volumen de la BD y orden de arranque
+├── Makefile                       # make up / down / datos / test / limpiar
+├── .dockerignore
+├── .gitattributes                 # fuerza LF en .sh, Makefile y Dockerfile
 └── README.md
 ```
 
@@ -176,13 +210,47 @@ farmapredict/
 
 ## Cómo ejecutarlo
 
-Todos los comandos se lanzan desde la raíz del repositorio y con el entorno virtual activado.
+Todos los comandos se lanzan desde la raíz del repositorio.
 
-### Requisitos
+### Con Docker (recomendado)
 
-- **Python 3.11** (obligatorio). Las versiones de `requirements.txt` están probadas con 3.11; con versiones más nuevas, pip puede intentar compilar dependencias sin wheel precompilado, y eso falla en Windows sin compilador de C.
-- Git.
+**Requisitos**
 
+- **Docker** con Docker Compose v2 (`docker compose version`).
+  - Windows/macOS: [Docker Desktop](https://docs.docker.com/desktop/). En Windows necesita WSL2 (`wsl --install`). Docker Desktop tiene que estar abierto.
+  - Linux: `curl -fsSL https://get.docker.com | sudo sh`
+- **make**
+  - Windows: `winget install ezwinports.make`. Después hay que abrir una terminal nueva (si es la de VS Code, reiniciar VS Code). Si `make` sigue sin reconocerse, añadir `%LOCALAPPDATA%\Microsoft\WinGet\Links` al PATH de usuario.
+  - Linux: `sudo apt install make` · macOS: `xcode-select --install`
+- **Git**: el repo tiene que estar clonado con git, no descargado como zip, porque `make up` crea el worktree de datos.
+
+**Arrancar**
+
+```bash
+git clone https://github.com/arondax/farmapredict.git
+cd farmapredict
+make up
+```
+
+- API: http://localhost:8000/docs · Dashboard: http://localhost:8501
+- La primera vez tarda unos minutos: descarga la imagen base, instala las dependencias, crea el worktree de `datos-v1.0` si no existe y carga la BD. Las siguientes veces arranca en segundos y no recarga la BD.
+- Si no hay un entrenamiento completo subido en `models/`, la API funciona igual pero `/medicamentos/{cn}/riesgo` devuelve 503.
+- Docker solo lee `FARMAPREDICT_RAW_DIR` del `.env`; `FARMAPREDICT_DB` no se usa, porque la BD va siempre en el volumen.
+
+| Comando | Qué hace |
+|---|---|
+| `make up` | Construye la imagen y levanta datos → api → dashboard. Tras cambiar código, basta con volver a lanzarlo |
+| `make down` | Para los contenedores. La BD se conserva en el volumen |
+| `make datos` | Recarga la BD aunque ya tenga datos y reinicia la API. Usar al cambiar de versión de datos (p. ej. de `datos-v1.0` a `datos-v2.0`) o si cambia el esquema de la BD |
+| `make test` | Ejecuta los tests dentro de la imagen |
+| `make logs` / `make ps` | Logs en vivo / estado de los contenedores |
+| `make limpiar` | Borra contenedores **y el volumen de la BD** (se regenera en el siguiente `make up`) |
+
+No pongáis el repo en una carpeta sincronizada (OneDrive, Google Drive): Docker puede leer vacíos los ficheros que el sincronizador no ha descargado.
+
+### Sin Docker (entorno virtual)
+
+**Requisitos:** **Python 3.11** (obligatorio) y Git. Las versiones de `requirements.txt` están probadas con 3.11; con versiones más nuevas, pip puede intentar compilar dependencias sin wheel precompilado, y eso falla en Windows sin compilador de C. A partir de aquí, todos los comandos se lanzan con el entorno virtual activado.
 ### 1. Clonar e instalar
 
 Windows (PowerShell):
@@ -224,7 +292,7 @@ Configurar la ruta (una sola vez):
 ```bash
 copy .env.example .env          # en Linux/macOS: cp .env.example .env
 ```
-
+`FARMAPREDICT_DB` es opcional: por defecto la base de datos va en `data/farmapredict.db`. Si se define, las rutas relativas se resuelven contra la raíz del repositorio. No la pongáis en una carpeta sincronizada (OneDrive, Google Drive): SQLite trabaja con ficheros auxiliares (`-wal`, `-shm`) que el sincronizador puede corromper.
 El worktree queda en *detached HEAD*: es lo esperado, porque está en un commit fijo y no en una rama. Por eso `git pull` ahí no trae nada.
 
 Para trabajar con los snapshots más recientes (los resultados dejan de coincidir con las métricas publicadas):
@@ -236,31 +304,42 @@ git -C ../farmapredict-snapshots pull
 
 Y para volver a los datos fijados: `git -C ../farmapredict-snapshots checkout datos-v1.0`.
 
-### 3. Generar los datos limpios
+### 3. Generar los datos limpios y cargarlos en la BD
 
 ```bash
-python -m src.construir_incidencias   # → data/cleaned/incidencias.csv
 python -m src.main                     # → data/cleaned/presentaciones.csv
+python -m src.construir_incidencias   # → data/cleaned/incidencias.csv y tabla incidencias
+python -m src.cargar_catalogo          # → tablas presentaciones y vias_medicamento
 ```
 
-### 4. Entrenar el modelo de línea base
+`cargar_catalogo` tiene que ir siempre después de `src.main`. La BD se crea sola la primera vez.
+
+### 4. Entrenar el modelo y cargar sus predicciones
 
 ```bash
-python -m src.api.entrenar             # → data/cleaned/riesgo_linea_base.csv y models/regresion_logistica_v0.joblib
+python -m src.api.entrenar             # → artefactos con sello en models/
+python -m src.cargar_predicciones      # → tablas modelos y predicciones (entrenamiento más reciente)
 ```
 
-Muestra por pantalla las métricas de evaluación y los coeficientes, y genera el fichero de riesgo que consume la API. Sin este paso la API funciona, pero `/medicamentos/{cn}/riesgo` devuelve 503 (modelo no disponible).
-También escribe `models/metricas_comparativa.txt` con la comparativa entre la regresión logística y XGBoost y con los commits de datos y código con los que se obtuvieron.
+`entrenar` muestra las métricas de evaluación y los coeficientes, y genera los tres artefactos con el mismo sello (ver "Artefactos generados"). `cargar_predicciones` los registra en la BD; comprueba antes que el `.joblib` y el CSV son del mismo entrenamiento, y ejecutarlo dos veces no duplica nada.
+
+Para cargar un entrenamiento concreto en lugar del último: `python -m src.cargar_predicciones <sello>`.
+
+Si no hay predicciones cargadas, la API funciona, pero `/medicamentos/{cn}/riesgo` devuelve 503 (modelo no disponible).
 
 ### 5. Arrancar la API
 
 ```bash
-python -m uvicorn src.backend.main:app --reload
+uvicorn src.backend.main:app --reload
 ```
 
-- API en `http://127.0.0.1:8000`.
-- Documentación interactiva (Swagger) en `http://127.0.0.1:8000/docs`.
-- Al arrancar carga los snapshots más recientes de `FARMAPREDICT_RAW_DIR`; si falta alguno, indica qué comando ejecutar.
+- Al arrancar carga los datos de la base de datos; si está vacía o falta, indica qué comando ejecutar.
+- **Después de cada carga (pasos 3 y 4) hay que reiniciar la API**: los datos se cargan en memoria al arrancar, y `--reload` solo reacciona a cambios de código, no de la BD.
+- En Windows, si tras Ctrl+C la API sigue respondiendo con datos antiguos, ha quedado un proceso vivo en el puerto 8000. Para cerrarlo (PowerShell):
+
+  ```powershell
+  Get-NetTCPConnection -LocalPort 8000 -State Listen | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }
+  ```
 
 | Método | Ruta | Descripción |
 |---|---|---|
@@ -288,4 +367,4 @@ Se abre en `http://localhost:8501`. Por defecto llama a la API en `http://127.0.
 python -m pytest
 ```
 
-Los tests usan datos de ejemplo en memoria: no necesitan los snapshots ni el modelo entrenado.
+Los tests usan datos de ejemplo y bases de datos temporales: no necesitan los snapshots, la BD del proyecto ni el modelo entrenado. La configuración está en `pytest.ini`, así que funcionan igual con `pytest` y con `python -m pytest`.

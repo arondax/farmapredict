@@ -41,6 +41,7 @@ MAPA_COLUMNAS = {
     "fecha_rev": "fecha_revision",
     # Variables constantes de /presentaciones (dcp_id sin renombrar)
     "dcp_id": "dcp_id",
+    "dcp_nombre": "dcp_nombre",
     "huerfano": "huerfano",
     "biosimilar": "biosimilar",
     "ema": "ema",
@@ -50,6 +51,7 @@ MAPA_COLUMNAS = {
 
 COLUMNAS_OPCIONALES_PRESENTACION = {
     "dcp_id": pd.NA,
+    "dcp_nombre": pd.NA,
     "huerfano": False,
     "biosimilar": False,
     "ema": False,
