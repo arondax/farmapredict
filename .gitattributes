@@ -1,4 +1,0 @@
-# Scripts que se ejecutan dentro del contenedor (Linux): siempre LF, aunque se clonen en Windows.
-*.sh text eol=lf
-Makefile text eol=lf
-Dockerfile text eol=lf
