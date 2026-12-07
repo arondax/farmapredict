@@ -7,16 +7,22 @@ import sys
 
 from src.api.api import get_paginado_raw
 from src.api.almacenamiento import guardar_raw, snapshot_del_dia
+import logging
+
+from src.registro import configurar_logging
+from src import config
+
+logger = logging.getLogger(__name__)
 
 
 def snapshot(nombre: str) -> str:
     existente = snapshot_del_dia(nombre)
     if existente:
-        print(f"Ya existe el snapshot de hoy: {existente}")
+        logger.info(f"Ya existe el snapshot de hoy: {existente}")
         return existente
     registros = get_paginado_raw(nombre)
     ruta = guardar_raw(registros, nombre)
-    print(f"{nombre}: {len(registros)} registros -> {ruta}")
+    logger.info(f"{nombre}: {len(registros)} registros -> {ruta}")
     return ruta
 
 
@@ -26,4 +32,5 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    configurar_logging()
     main()

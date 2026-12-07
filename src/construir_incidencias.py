@@ -16,6 +16,11 @@ from datetime import datetime
 from src.api.incidencias import construir_incidencias, COLUMNAS
 from src.config import DATA_CLEANED_DIR, DATA_RAW_DIR
 from src.persistencia import conectar, guardar_incidencias, inicializar, registrar_carga
+import logging
+
+from src.registro import configurar_logging
+
+logger = logging.getLogger(__name__)
 
 CARPETA = os.path.join(DATA_RAW_DIR, "cima")
 
@@ -48,11 +53,11 @@ def main() -> None:
     assert len(claves) == len(set(claves)), "Hay episodios duplicados"
     assert all(f["fecha_fin"] >= f["fecha_inicio"] for f in filas if f["fecha_fin"]), "fecha_fin anterior a fecha_inicio"
 
-    print(f"Snapshots: {len(snapshots)} ({min(snapshots)} a {max(snapshots)}) | backfill: {len(backfill)} CN")
-    print(f"Incidencias: {len(filas)} | activas: {sum(f['activa'] for f in filas)} "
-          f"(último snapshot: {len(snapshots[max(snapshots)])})")
-    print("Por origen:", dict(Counter(f["origen"] for f in filas)))
-    print("Fin por desaparición:", sum(f["fin_por_desaparicion"] for f in filas))
+    logger.info(f"Snapshots: {len(snapshots)} ({min(snapshots)} a {max(snapshots)}) | backfill: {len(backfill)} CN")
+    logger.info(f"Incidencias: {len(filas)} | activas: {sum(f['activa'] for f in filas)} "
+                f"(último snapshot: {len(snapshots[max(snapshots)])})")
+    logger.info(f"Por origen: {dict(Counter(f['origen'] for f in filas))}")
+    logger.info(f"Fin por desaparición: {sum(f['fin_por_desaparicion'] for f in filas)}")
 
     os.makedirs(DATA_CLEANED_DIR, exist_ok=True)
     ruta = os.path.join(DATA_CLEANED_DIR, "incidencias.csv")
@@ -60,15 +65,16 @@ def main() -> None:
         escritor = csv.DictWriter(f, fieldnames=COLUMNAS, delimiter=";", extrasaction="ignore")
         escritor.writeheader()
         escritor.writerows(filas)
-    print(f"Guardado en: {ruta}")
+    logger.info(f"Guardado en: {ruta}")
 
     ultimo = sorted(glob.glob(os.path.join(CARPETA, "psuministro_*.json")))[-1]
     with closing(conectar()) as conn:
         inicializar(conn)
         with registrar_carga(conn, "incidencias", ultimo, max(snapshots)) as carga:
             guardar_incidencias(conn, carga, filas)
-    print(f"Guardado en SQLite: {carga.n_registros} incidencias")
+    logger.info(f"Guardado en SQLite: {carga.n_registros} incidencias")
 
 
 if __name__ == "__main__":
+    configurar_logging()
     main()

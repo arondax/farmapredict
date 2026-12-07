@@ -10,6 +10,11 @@ from src.api.almacenamiento import guardar_csv
 from src.api.limpieza_medicamentos import limpiar_medicamentos
 from src.api.transformaciones import extraer_medicamentos, extraer_presentaciones
 from src.config import DATA_CLEANED_DIR, DATA_RAW_DIR
+import logging
+
+from src.registro import configurar_logging
+
+logger = logging.getLogger(__name__)
 
 PATRON_RAW_PRES = os.path.join(DATA_RAW_DIR, "cima", "presentaciones_*.json")
 PATRON_RAW_MEDS = os.path.join(
@@ -47,12 +52,12 @@ def main() -> None:
 
   df_meds = pd.DataFrame()
   if ruta_meds:
-    print(f"Snapshot medicamentos: {os.path.basename(ruta_meds)}")
+    logger.info(f"Snapshot medicamentos: {os.path.basename(ruta_meds)}")
     df_meds = extraer_medicamentos(_leer_registros(ruta_meds))
 
   if ruta_pres:
     ruta_base = ruta_pres
-    print(f"Snapshot presentaciones: {os.path.basename(ruta_pres)}")
+    logger.info(f"Snapshot presentaciones: {os.path.basename(ruta_pres)}")
     df = extraer_presentaciones(
         _leer_registros(ruta_pres), df_medicamentos=df_meds
     )
@@ -73,11 +78,9 @@ def main() -> None:
   ruta_estandar = os.path.join(DATA_CLEANED_DIR, "presentaciones.csv")
   df.to_csv(ruta_estandar, sep=";", index=False)
 
-  print(
-      "\nProceso finalizado. Archivos generados en data/cleaned:\n -"
-      f" {ruta_ts}\n - {ruta_estandar}"
-  )
+logger.info(f"Proceso finalizado. Generados: {ruta_ts} | {ruta_estandar}")  
 
 
 if __name__ == "__main__":
+  configurar_logging()
   main()

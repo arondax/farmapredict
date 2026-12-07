@@ -26,6 +26,12 @@ from src.api.artefactos import de_sello, ultimos
 from src.config import BASE_DIR
 import sys
 
+import logging
+
+from src.registro import configurar_logging
+
+logger = logging.getLogger(__name__)
+
 #RUTA_MODELO = os.path.join(BASE_DIR, "models", "regresion_logistica_v0.joblib")
 #RUTA_RIESGO = os.path.join(MODELS_DIR, "riesgo_linea_base.csv")
 CLAVES_PAQUETE = ("version", "entrenado_en", "fecha_calculo", "horizonte_dias", "features")
@@ -95,7 +101,7 @@ def cargar(
             guardar_modelo(conn, paquete, ruta_para_registro(ruta_modelo))
             guardar_predicciones(conn, carga, paquete["version"], filas)
 
-    print(
+    logger.info(
         f"modelo {paquete['version']} (entrenado {paquete['entrenado_en']}) | "
         f"{carga.n_registros} predicciones del {paquete['fecha_calculo']}"
     )
@@ -112,6 +118,7 @@ def ruta_para_registro(ruta: str) -> str:
 
 
 if __name__ == "__main__":
+    configurar_logging()
     if len(sys.argv) > 1:
         artefactos = de_sello(sys.argv[1])
         cargar(artefactos.modelo, artefactos.riesgo)

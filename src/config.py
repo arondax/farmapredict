@@ -20,6 +20,7 @@ DATA_RAW_DIR = os.getenv("FARMAPREDICT_RAW_DIR", os.path.join(DATA_DIR, "raw"))
 CIMA_BASE_URL = "https://cima.aemps.es/cima/rest"
 DATA_PROCESSED_DIR = os.path.join(DATA_DIR, "processed")
 DATA_CLEANED_DIR = os.path.join(DATA_DIR, "cleaned")
+LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
 
 #INFO EXTRA
 
