@@ -3,8 +3,10 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from src.backend import datos
+from src.backend import datos, servicios
 from src.backend.rutas import router
+
+
 
 
 @asynccontextmanager
@@ -15,8 +17,9 @@ async def lifespan(app: FastAPI):
   datos.cargar_vias()
   datos.cargar_riesgo()
   datos.info_modelo()
+  datos.fechas_datos()
+  servicios.precargar()
   yield
-
 
 app = FastAPI(
     title="FarmaPredict API",
