@@ -78,7 +78,7 @@ def main() -> None:
   ruta_estandar = os.path.join(DATA_CLEANED_DIR, "presentaciones.csv")
   df.to_csv(ruta_estandar, sep=";", index=False)
 
-logger.info(f"Proceso finalizado. Generados: {ruta_ts} | {ruta_estandar}")  
+  logger.info(f"Proceso finalizado. Generados: {ruta_ts} | {ruta_estandar}")  
 
 
 if __name__ == "__main__":
