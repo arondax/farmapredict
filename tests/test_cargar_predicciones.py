@@ -87,7 +87,7 @@ def test_estimador_suelto_se_rechaza(bd):
 
 def test_csv_y_joblib_de_entrenamientos_distintos_se_rechaza(bd):
     with pytest.raises(ValueError, match="mismo entrenamiento"):
-        cargar(*_artefactos(bd, _paquete(), modelo_csv="regresion_logistica_v0"))
+        cargar(*_artefactos(bd, _paquete(), modelo_csv="xgboost_v0"))
 
 
 def test_misma_version_con_otro_entrenamiento_falla_sin_escribir(bd):
@@ -112,7 +112,7 @@ def test_sin_rutas_carga_el_entrenamiento_mas_reciente(bd, monkeypatch):
         os.replace(ruta_riesgo, a.riesgo)
 
     cargar()
-    assert datos.info_modelo()["version"] == "regresion_logistica_v0+20261206T100000Z"
+    assert datos.info_modelo()["version"] == "xgboost_v0+20261206T100000Z"
     
     
 

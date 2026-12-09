@@ -12,7 +12,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import average_precision_score
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
-from xgboost import XGBClassifier
+from xgboost import XGBClassifier, train
 from src.api.artefactos import Artefactos, nuevos
 from src.config import BASE_DIR, DATA_CLEANED_DIR, DATA_RAW_DIR
 
@@ -470,6 +470,11 @@ def evaluar_comparativa_y_guardar_txt(
       "pr_auc_ingenua": metricas_lr["pr_auc_ingenua"],
       "pr_auc_modelo": pr_auc_xgb,
       "precision_top100": prec_top100_xgb,
+      "filas_train": len(train),
+      "filas_test": len(test),
+      "prevalencia_test": float(test.y.mean()),
+      "ultimo_snapshot": str(fin_datos.date()),
+      "n_cortes": len(cortes),
       "snapshot_commit": hash_snapshot,
       "codigo_commit": commit_codigo,
   }
@@ -495,11 +500,11 @@ def evaluar_comparativa_y_guardar_txt(
       f"Prevalencia test : {test.y.mean():.4f}",
       f"PR-AUC Ingenua   : {metricas_lr['pr_auc_ingenua']:.4f}",
       "--------------------------------------------------------",
-      "1) Baseline: regresion_logistica_v0",
+      "1) Referencia: regresión logística (no se sirve)",
       f"   - PR-AUC      : {metricas_lr['pr_auc_modelo']:.4f}",
       f"   - Prec@100    : {metricas_lr['precision_top100']:.4f}",
       "--------------------------------------------------------",
-      "2) Candidato: xgboost_v0",
+      "2) Servido: xgboost_v0",
       f"   - PR-AUC      : {pr_auc_xgb:.4f}",
       f"   - Prec@100    : {prec_top100_xgb:.4f}",
       "--------------------------------------------------------",
@@ -611,15 +616,17 @@ def ejecutar_pipeline_completo():
   )
 
   train, test = hacer_split_temporal(dataset, cortes)
-  modelo_lr = crear_pipeline_modelo()
-  metricas_lr = evaluar_modelo(modelo_lr, train, test)
+  # La regresión logística solo se entrena como referencia en la comparativa.
+  metricas_lr = evaluar_modelo(crear_pipeline_modelo(), train, test)
 
   comparativa = evaluar_comparativa_y_guardar_txt(
       train, test, metricas_lr, artefactos, cortes=cortes, fin_datos=fin_datos
   )
 
+  # Modelo servido: XGBoost nuevo, con scale_pos_weight calculado sobre el dataset
+  # completo, que es con el que exportar_artefactos lo reentrena.
   exportar_artefactos(
-      modelo_lr,
+      crear_pipeline_xgboost(dataset.y),
       dataset,
       pres,
       pres_todas,
@@ -627,7 +634,7 @@ def ejecutar_pipeline_completo():
       col_link,
       artefactos,
       fecha_calculo=fin_datos,
-      metricas=metricas_lr,
+      metricas=comparativa["xgboost_v0"],
       snapshot_commit=comparativa["snapshot_commit"],
   )
 
