@@ -17,7 +17,7 @@ services:
       FORZAR_CARGA: ${FORZAR_CARGA:-0}
     volumes:
       - farmapredict_bd:/app/data/bd
-      # Snapshots de CIMA del host (worktree en datos-v1.0), en solo lectura
+      # Snapshots de CIMA del host (worktree en datos-v2.0), en solo lectura
       - ${FARMAPREDICT_RAW_DIR:-../farmapredict-snapshots/raw}:/snapshots/raw:ro
 
   api:
