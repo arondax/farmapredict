@@ -4,7 +4,7 @@ Predicción de desabastecimientos de medicamentos y recomendación de sustitutiv
 
 > Proyecto del Curso de Especialización en Inteligencia Artificial y Big Data (Planeta FP) · Módulo C088 · Semestre 2609
 >
-> **Estado:** NF3 completada. NF4 en curso: persistencia en SQLite y entorno reproducible con Docker Compose (`make up`).
+> **Estado:** NF4 completada: XGBoost como modelo servido, datos 2.0, persistencia en SQLite y entorno reproducible con Docker Compose (make up).
 
 ## Objetivo
 
@@ -15,6 +15,7 @@ Construir una plataforma que permita estimar el riesgo de desabastecimiento de u
 1. El clasificador supera en PR-AUC a una línea base ingenua (tasa histórica de incidencias por código ATC / VTM). **[Cumplido en NF3]**
 2. El recomendador propone al menos un sustitutivo para la mayoría de los medicamentos con problema de suministro. **[Cumplido en NF3]**: de los 930 CN con problema activo (snapshot del 12/11/2026), el 77 % tiene al menos un sustituto equivalente (mismo DCP) y el 90 % tiene al menos un sustituto o una alternativa.
 3. Todo el sistema se levanta con un único comando: `make up` (Docker Compose). **[Cumplido en NF4]**
+4. **[Cumplido en NF4 con XGBoost]**: PR-AUC <x> frente a <x> de la tasa ingenua (datos-v2.0).
 
 ## Problema
 
@@ -55,7 +56,7 @@ Los sustitutivos que recomiende el sistema son **informativos**: la decisión fi
 |---|---|---|
 | Ingesta | Airflow + Python | Python + **GitHub Actions con cron** (el plan B de la Fase 1). Snapshot diario de problemas de suministro en la rama `snapshots` |
 | Almacenamiento | PostgreSQL | **SQLite** (`data/farmapredict.db`, `src/persistencia.py`): catálogo, incidencias, modelos, predicciones y registro de cargas. La API lee solo de la BD. Los CSV de `data/cleaned/` siguen siendo la entrada del entrenamiento. PostgreSQL no se implementa (justificado en la memoria) |
-| Modelo de riesgo | XGBoost + regresión logística como baseline | Regresión logística (imputación de nulos + escalado estándar). XGBoost, en NF4 |
+| Modelo de riesgo | XGBoost (servido desde NF4). Regresión logística (imputación + escalado) como referencia en cada entrenamiento |
 | Recomendador | Reglas de equivalencia | Sustitutos por DCP + alternativas por principio activo y vía de administración |
 | API | FastAPI | FastAPI: salud, búsqueda, ficha, sustitutos y riesgo (`src/backend/`) |
 | Dashboard | Streamlit | Streamlit: búsqueda, ficha, sustitutos y riesgo, consumiendo la API (`src/frontend/app.py`) |
@@ -78,9 +79,35 @@ Con Docker, la BD vive en el volumen `farmapredict_bd` (`/app/data/bd/farmapredi
 
 Cada carga es atómica: si falla a mitad, la tabla se queda como estaba y la carga queda registrada como `error`. La API sirve las predicciones del modelo entrenado más recientemente.
 
-## Modelo de línea base (NF3)
+## Modelo de riesgo
 
-Se ha implementado y entrenado el pipeline del modelo de regresión logística de línea base (`src.api.entrenar`). El modelo estima el riesgo de que un medicamento comercializado empiece un problema de suministro en los próximos 30 días.
+El modelo servido desde NF4 es **XGBoost** (`xgboost_v0`). La regresión logística de NF3 se sigue entrenando en cada ejecución, pero solo como referencia en la comparativa. Los dos estiman el riesgo de que un medicamento comercializado empiece un problema de suministro en los próximos 30 días (`src.api.entrenar`).
+
+### Fechas de corte
+
+Las observaciones se generan en cortes semanales (lunes) desde el 04/05/2026. El último corte se calcula a partir del último snapshot de psuministro: es el último lunes cuya ventana de etiqueta (los 30 días siguientes) está observada entera. Como el snapshot de cada día se toma de madrugada, ese día no cuenta: `corte + 30 días ≤ último snapshot − 1 día`. Así, cada versión de datos usa todos los cortes válidos sin tocar el código. En NF3 los cortes estaban fijos hasta el 05/10/2026.
+
+### Evaluación y resultados (out-of-sample)
+
+Split temporal estricto: las últimas 4 semanas de cortes se reservan para test, con un margen de 30 días entre train y test para evitar fugas de información (*data leakage*).
+
+| | Cortes fijos (NF3) | datos-v1.0 | datos-v2.0 (servido) |
+|---|---|---|---|
+| Último snapshot | — | 05/12/2026 | 09/12/2026 |
+| Cortes | 23 (04/05 → 05/10) | <n> | 27 (04/05 → 02/11) |
+| Filas train / test | 298.240 / 79.181 | <n> / <n> | 376.434 / 78.897 |
+| Prevalencia test | 0,0105 | <x> | 0,0115 |
+| PR-AUC tasa ingenua (por VTM) | 0,0206 | <x> | 0,0231 |
+| PR-AUC regresión logística | 0,0280 | <x> | 0,0299 |
+| **PR-AUC XGBoost** | 0,0311 | <x> | **0,0446** |
+| XGBoost frente a la tasa ingenua | ×1,51 | <x> | ×1,93 |
+| Precisión Top 100 semanal (XGBoost) | 0,0650 | <x> | 0,0700 |
+
+La primera columna sale de `models/metricas_comparativa_20261203T092049Z.txt` (código anterior, cortes fijos). Las otras dos, del código de NF4. Como la prevalencia cambia entre versiones, la fila que se puede comparar entre columnas es la de XGBoost frente a la tasa ingenua, no la PR-AUC absoluta.
+
+Variables más importantes en XGBoost: historial de incidencias del laboratorio (`inc_lab_90d`), alternativas por DCP (`n_alt_dcp`), si requiere receta (`receta`), incidencias activas en el mismo VTM (`activas_vtm_t`) y número de laboratorios del VTM (`n_labs_vtm`).
+
+**Reproducibilidad.** Métricas obtenidas con los datos `datos-v2.0` (`b79e4ad`) y el código `<sha>`, siguiendo los pasos 2 a 4 de "Cómo ejecutarlo". Cada entrenamiento genera su `models/metricas_comparativa_<sello>.txt`, con la versión del modelo, los dos commits y los cortes usados. Las métricas oficiales son las del fichero cuya versión coincide con la que muestra `/health`. Si "Commit datos" no muestra `datos-v2.0`, o alguno de los dos commits lleva `-dirty`, las cifras no son reproducibles. XGBoost entrenado en varios hilos puede dar diferencias del orden de la tercera cifra decimal entre sistemas operativos.
 
 ### Evaluación y resultados (out-of-sample)
 
@@ -119,7 +146,7 @@ La versión del modelo es `regresion_logistica_v0+<sello>`: única por entrenami
 
 Resumen. El detalle (causa, cifras, impacto y solución prevista) está en [docs/limitaciones_nf3.md](docs/limitaciones_nf3.md).
 
-1. **La puntuación de riesgo no es una probabilidad.** El modelo se entrena con `class_weight="balanced"` para compensar el desbalance de clases, así que `riesgo` es una puntuación relativa para ordenar medicamentos. Los niveles se asignan por percentiles (p95 = alto, p80 = medio).
+1. **La puntuación de riesgo no es una probabilidad.** El modelo se entrena con `scale_pos_weight` para compensar el desbalance de clases, así que `riesgo` es una puntuación relativa para ordenar medicamentos. Los niveles se asignan por percentiles (p95 = alto, p80 = medio).
 2. **Medicamentos con problema activo.** Se excluyen de las predicciones en la fecha de corte, porque el modelo predice *nuevos* desabastecimientos. La API devuelve 404 "Sin predicción" para esos CN.
 3. **Histórico corto y parcial.** El entrenamiento empieza en mayo de 2026. Antes de los snapshots diarios (desde el 04/11/2026) solo se conoce el último episodio de cada CN (backfill del 05/11), así que los CN con varios episodios están infrarrepresentados en los cortes antiguos.
 4. **Variables estáticas calculadas sobre el catálogo actual.** Las alternativas por VTM, los laboratorios y el filtro de comercializados usan el catálogo de noviembre en todos los cortes, lo que introduce cierta información del futuro en los cortes antiguos.
@@ -138,8 +165,10 @@ Los datasets **no se versionan** en el repositorio (`data/` está en `.gitignore
 |---|---|
 | `psuministro_YYYYmmdd_HHMMSS.json` | Problemas de suministro activos de cada día (uno por día) |
 | `backfill_psuministro_20261105.jsonl` | Último episodio de cada CN (consultado el 05/11/2026) |
-| `presentaciones_20261201_171404.json` | Catálogo de presentaciones (CN de 6 dígitos) |
+| `presentaciones_20261105_173524.json` | Catálogo de presentaciones (CN de 6 dígitos) |
 | `medicamentos-todos_20261019_181813.json` | Catálogo de medicamentos (nregistro) |
+
+"El Action solo descarga psuministro cada día: el catálogo de presentaciones es el del 05/11/2026 en las dos versiones de datos."
 
 ## Equipo
 
@@ -158,9 +187,9 @@ farmapredict/
 │   └── snapshot_psuministro.yml   # snapshot diario de /psuministro (cron)
 ├── docs/                          # documentación, entregables, contrato de la API y limitaciones
 ├── models/                        # artefactos de entrenamiento, uno por ejecución (<sello> UTC)
-│   ├── regresion_logistica_v0_<sello>.joblib
+│   ├── xgboost_v0_<sello>.joblib
 │   ├── metricas_comparativa_<sello>.txt
-│   └── riesgo_linea_base_<sello>.csv
+│   └── riesgo_<sello>.csv
 ├── src/
 │   ├── config.py                  # rutas y configuración (.env)
 │   ├── persistencia.py            # SQLite: esquema, conexión y registro de cargas
@@ -248,6 +277,16 @@ make up
 
 No pongáis el repo en una carpeta sincronizada (OneDrive, Google Drive): Docker puede leer vacíos los ficheros que el sincronizador no ha descargado.
 
+**Cambiar de versión de datos** (p. ej. si ya teníais el worktree en `datos-v1.0`). `make up` solo crea el worktree si no existe, no lo cambia de tag:
+
+```bash
+git -C ../farmapredict-snapshots fetch --tags
+git -C ../farmapredict-snapshots checkout datos-v2.0
+make datos
+```
+
+`make datos` es necesario: `make up` no recarga una BD que ya tiene datos.
+
 ### Sin Docker (entorno virtual)
 
 **Requisitos:** **Python 3.11** (obligatorio) y Git. Las versiones de `requirements.txt` están probadas con 3.11; con versiones más nuevas, pip puede intentar compilar dependencias sin wheel precompilado, y eso falla en Windows sin compilador de C. A partir de aquí, todos los comandos se lanzan con el entorno virtual activado.
@@ -302,7 +341,14 @@ git -C ../farmapredict-snapshots switch snapshots
 git -C ../farmapredict-snapshots pull
 ```
 
-Y para volver a los datos fijados: `git -C ../farmapredict-snapshots checkout datos-v1.0`.
+Para cambiar de versión de datos fijada (o volver a ella después de usar la rama):
+
+```bash
+git -C ../farmapredict-snapshots fetch --tags
+git -C ../farmapredict-snapshots checkout datos-v2.0
+```
+
+Después hay que repetir los pasos 3 y 4: los datos limpios y la BD se generan a partir del worktree.
 
 ### 3. Generar los datos limpios y cargarlos en la BD
 
@@ -368,3 +414,10 @@ python -m pytest
 ```
 
 Los tests usan datos de ejemplo y bases de datos temporales: no necesitan los snapshots, la BD del proyecto ni el modelo entrenado. La configuración está en `pytest.ini`, así que funcionan igual con `pytest` y con `python -m pytest`.
+
+### Publicar una versión de datos nueva (equipo)
+
+1. Elegir el commit de la rama `snapshots` y crear un tag anotado con ese hash (no con el nombre de la rama, que avanza cada día):
+   `git tag -a datos-vX.Y <hash> -m "..."` y `git push origin datos-vX.Y`.
+2. Cambiar `TAG_DATOS` en el `Makefile` y las referencias del README.
+3. Reentrenar con el worktree en el tag nuevo y subir los tres artefactos (ver "Artefactos generados").
