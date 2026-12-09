@@ -21,8 +21,12 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import logging
 
+from src.registro import configurar_logging
 from src import config
+
+logger = logging.getLogger(__name__)
 
 VERSION_ESQUEMA = 1
 
@@ -356,8 +360,9 @@ def guardar_predicciones(
 def main() -> None:
     with closing(conectar()) as conn:
         inicializar(conn)
-    print(f"Base de datos lista en {config.DB_PATH} (esquema v{VERSION_ESQUEMA})")
+    logger.info(f"Base de datos lista en {config.DB_PATH} (esquema v{VERSION_ESQUEMA})")
 
 
 if __name__ == "__main__":
+    configurar_logging()
     main()

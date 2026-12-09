@@ -23,6 +23,12 @@ from src.persistencia import (
     registrar_carga,
 )
 
+import logging
+
+from src.registro import configurar_logging
+
+logger = logging.getLogger(__name__)
+
 RUTA_PRESENTACIONES = os.path.join(DATA_CLEANED_DIR, "presentaciones.csv")
 
 # columna del CSV limpio -> columna de la tabla presentaciones
@@ -83,8 +89,9 @@ def cargar(ruta_presentaciones: str = RUTA_PRESENTACIONES, ruta_db: str | None =
             carga.n_registros = n_cn
             carga.mensaje = "; ".join(filter(None, [f"{n_vias} pares nregistro-vía", carga.mensaje]))
 
-    print(f"presentaciones: {n_cn} CN | vías: {n_vias} pares (nregistro, vía) | datos del {fecha_datos(df)}")
+    logger.info(f"presentaciones: {n_cn} CN | vías: {n_vias} pares (nregistro, vía) | datos del {fecha_datos(df)}")
 
 
 if __name__ == "__main__":
+    configurar_logging()
     cargar()

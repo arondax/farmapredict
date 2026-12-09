@@ -52,7 +52,10 @@ def _nombres_normalizados() -> list[tuple[str, str]]:
       (cn, _normalizar(p["nombre"]))
       for cn, p in datos.cargar_presentaciones().items()
   ]
-
+  
+def precargar() -> None:
+  """Calcula al arrancar lo que se usa en la búsqueda, para que no lo pague la primera petición."""
+  _nombres_normalizados()
 
 def _resumen(p: dict) -> dict:
   return {
@@ -71,19 +74,23 @@ def buscar(texto: str, limite: int = 20) -> list[dict]:
     return []
   presentaciones = datos.cargar_presentaciones()
   palabras = consulta.split()
-  encontrados = [
-      presentaciones[cn]
-      for cn, nombre in _nombres_normalizados()
-      if all(p in nombre for p in palabras)
-  ]
-  encontrados.sort(
-      key=lambda p: (
-          not p["comercializado"],
-          not _normalizar(p["nombre"]).startswith(consulta),
-          p["nombre"] or "",
-      )
-  )
-  return [_resumen(p) for p in encontrados[:limite]]
+
+  if len(palabras) == 1:
+    # Caso habitual: una sola palabra, sin generador por fila
+    encontrados = [(nombre, presentaciones[cn])
+                   for cn, nombre in _nombres_normalizados() if consulta in nombre]
+  else:
+    encontrados = [(nombre, presentaciones[cn])
+                   for cn, nombre in _nombres_normalizados()
+                   if all(p in nombre for p in palabras)]
+
+  # El nombre ya está normalizado: no se vuelve a normalizar al ordenar
+  encontrados.sort(key=lambda par: (
+      not par[1]["comercializado"],
+      not par[0].startswith(consulta),
+      par[1]["nombre"] or "",
+  ))
+  return [_resumen(p) for _, p in encontrados[:limite]]
 
 
 def ficha(cn: str) -> dict | None:

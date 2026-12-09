@@ -1,5 +1,11 @@
 from datetime import datetime
 import pandas as pd
+import logging
+
+from src.registro import configurar_logging
+from src import config
+
+logger = logging.getLogger(__name__)
 
 # TODO (pendiente tras la revisión del 03/11/2026):
 #
@@ -206,7 +212,7 @@ def limpiar_medicamentos(df: pd.DataFrame, fecha_snapshot: datetime) -> pd.DataF
     df = df.drop_duplicates(subset=CLAVE_SNAPSHOT, keep="first")
     duplicados = n_inicial - sin_clave - len(df)
 
-    print(
+    logger.info(
         f"Limpieza: {n_inicial} filas de entrada | {sin_clave} sin clave (nregistro/cn) | "
         f"{duplicados} duplicadas | {len(df)} finales | {cn_conflictivos} cn con versiones distintas"
     )

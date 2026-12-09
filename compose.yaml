@@ -23,14 +23,14 @@ services:
   api:
     build: .
     image: farmapredict:local
-    command: ["python", "-m", "uvicorn", "src.backend.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    command: ["python", "-m", "uvicorn", "src.backend.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
     environment:
       FARMAPREDICT_DB: data/bd/farmapredict.db
     volumes:
       # Sin :ro a propósito: la BD está en modo WAL y el lector necesita crear el fichero -shm
       - farmapredict_bd:/app/data/bd
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     depends_on:
       datos:
         condition: service_completed_successfully
@@ -58,7 +58,7 @@ services:
     environment:
       API_URL: http://api:8000
     ports:
-      - "8501:8501"
+      - "127.0.0.1:8501:8501"
     depends_on:
       api:
         condition: service_healthy

@@ -3,6 +3,7 @@ import os
 
 import requests
 import streamlit as st
+from dataclasses import dataclass
 
 API_URL = os.getenv("API_URL", "http://127.0.0.1:8000")
 
@@ -10,23 +11,55 @@ st.set_page_config(page_title="FarmaPredict", layout="wide")
 st.title("FarmaPredict")
 st.caption("Riesgo de desabastecimiento y sustitutos. Información de apoyo: la decisión es del farmacéutico.")
 
+@dataclass
+class Respuesta:
+    """Lo mínimo de requests.Response que usa el front: así no cambia ninguna llamada."""
+    status_code: int
+    datos: dict | list | None
 
-def get(ruta, **params):
+    @property
+    def ok(self) -> bool:
+        return self.status_code < 400
+
+    def json(self):
+        return self.datos
+
+
+class _NoCachear(Exception):
+    def __init__(self, status_code: int):
+        self.status_code = status_code
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def _pedir(ruta: str, params: dict) -> tuple[int, dict | list]:
+    # Solo se guardan respuestas estables (200 y 404). Errores y caídas lanzan excepción,
+    # y las excepciones no se cachean: el siguiente intento vuelve a preguntar a la API.
+    r = requests.get(f"{API_URL}{ruta}", params=params, timeout=15)
+    if r.status_code not in (200, 404):
+        raise _NoCachear(r.status_code)
+    return r.status_code, r.json()
+
+
+def get(ruta, cachear=True, **params):
     try:
+        if cachear:
+            return Respuesta(*_pedir(ruta, params))
         r = requests.get(f"{API_URL}{ruta}", params=params, timeout=15)
+        return Respuesta(r.status_code, r.json() if r.ok else None)
     except requests.RequestException:
         st.error(f"No se puede conectar con la API ({API_URL}). "
                  "Arráncala con: python -m uvicorn src.backend.main:app")
         st.stop()
-    # El 503 lo gestiona la pestaña de riesgo (modelo no disponible); el resto de 5xx son fallos reales
-    if r.status_code >= 500 and r.status_code != 503:
-        st.error(f"La API ha fallado (error {r.status_code}). Inténtalo de nuevo en unos minutos.")
-        st.stop()
-    return r
+    except _NoCachear as e:
+        # El 503 lo gestiona la pestaña de riesgo (modelo no disponible); el resto de 5xx son fallos reales
+        if e.status_code >= 500 and e.status_code != 503:
+            st.error(f"La API ha fallado (error {e.status_code}). Inténtalo de nuevo en unos minutos.")
+            st.stop()
+        return Respuesta(e.status_code, None)
 
 
 with st.sidebar:
-    r = get("/health")
+    r = get("/health", cachear=False)
     if r.ok:
         d = r.json()
         st.success("API activa")

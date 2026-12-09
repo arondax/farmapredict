@@ -110,7 +110,7 @@ def info_modelo() -> dict:
     return {"version": "no_disponible", "entrenado_en": None, "horizonte_dias": None}
   return dict(modelo)
 
-
+@lru_cache(maxsize=1)
 def fechas_datos() -> dict[str, str | None]:
   """Fecha de los datos de cada carga correcta más reciente (para /health)."""
   filas = _consultar(
@@ -135,5 +135,6 @@ def recargar() -> None:
       cargar_vias,
       cargar_riesgo,
       info_modelo,
+      fechas_datos,
   ):
     funcion.cache_clear()
