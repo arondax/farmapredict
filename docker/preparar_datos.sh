@@ -6,7 +6,7 @@ set -eu
 if [ ! -d "$FARMAPREDICT_RAW_DIR/cima" ]; then
     echo "ERROR: no hay snapshots en $FARMAPREDICT_RAW_DIR/cima." >&2
     echo "Crea el worktree de datos desde la raíz del repo (lo hace make up):" >&2
-    echo "  git fetch origin --tags && git worktree add ../farmapredict-snapshots datos-v1.0" >&2
+    echo "  git fetch origin --tags && git worktree add ../farmapredict-snapshots datos-v2.0" >&2
     exit 1
 fi
 

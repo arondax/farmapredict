@@ -36,7 +36,7 @@ VIAS = {
 
 RIESGO_917070 = {
     "cn": "917070", "riesgo": 0.12, "nivel": "bajo", "horizonte_dias": 30,
-    "modelo": "regresion_logistica_v0", "fecha_calculo": "2026-11-09",
+    "modelo": "xgboost_v0", "fecha_calculo": "2026-11-09",
 }
 
 

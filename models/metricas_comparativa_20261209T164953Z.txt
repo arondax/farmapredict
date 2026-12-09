@@ -1,0 +1,30 @@
+========================================================
+  EVALUACIÓN COMPARATIVA DE MODELOS - FARMAPREDICT
+========================================================
+Fecha ejecución  : 2026-12-09T16:49:53+00:00
+Versión modelo   : xgboost_v0+20261209T164953Z
+Commit datos     : datos-v1.0 (3c345d6)
+Commit código    : 484d6c2
+Horizonte (días) : 30
+Último snapshot  : 2026-12-05
+Cortes           : 27 (2026-05-04 → 2026-11-02)
+Inicio test      : 2026-10-12
+Filas train      : 376434 | Filas test: 78897
+Prevalencia test : 0.0115
+PR-AUC Ingenua   : 0.0231
+--------------------------------------------------------
+1) Referencia: regresión logística (no se sirve)
+   - PR-AUC      : 0.0299
+   - Prec@100    : 0.0200
+--------------------------------------------------------
+2) Servido: xgboost_v0
+   - PR-AUC      : 0.0446
+   - Prec@100    : 0.0700
+--------------------------------------------------------
+Top 5 Features más importantes (XGBoost):
+   - inc_lab_90d       : 0.1708
+   - n_alt_dcp         : 0.1122
+   - receta            : 0.0803
+   - activas_vtm_t     : 0.0757
+   - n_labs_vtm        : 0.0717
+========================================================

@@ -10,7 +10,7 @@ COMPOSE = docker compose
 FARMAPREDICT_RAW_DIR ?= ../farmapredict-snapshots/raw
 export FARMAPREDICT_RAW_DIR
 SNAPSHOTS := $(patsubst %/,%,$(dir $(FARMAPREDICT_RAW_DIR)))
-TAG_DATOS ?= datos-v1.0
+TAG_DATOS ?= datos-v2.0
 
 .PHONY: up down logs ps datos test limpiar snapshots
 

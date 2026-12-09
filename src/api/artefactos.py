@@ -2,14 +2,17 @@
 Nombres de los artefactos de cada entrenamiento.
 
 Cada ejecución de entrenar.py tiene un sello UTC (p. ej. 20261205T170154Z) que aparece en:
-- models/regresion_logistica_v0_<sello>.joblib     (paquete del modelo)
-- models/metricas_comparativa_<sello>.txt          (comparativa RL vs XGBoost)
-- models/riesgo_linea_base_<sello>.csv       (predicciones)
-- la versión del modelo: regresion_logistica_v0+<sello>
+- models/xgboost_v0_<sello>.joblib            (paquete del modelo servido)
+- models/metricas_comparativa_<sello>.txt     (XGBoost frente a la regresión logística de referencia)
+- models/riesgo_<sello>.csv                   (predicciones del modelo servido)
+- la versión del modelo: xgboost_v0+<sello>
 
 Así los ficheros no se sobrescriben (queda histórico), la versión es única por
 entrenamiento y los tres artefactos de una ejecución se emparejan por el sello.
 Este módulo no importa sklearn ni xgboost: lo usan también la carga en la BD y los tests.
+
+Los artefactos de la regresión logística de NF3 (regresion_logistica_v0_*) no
+encajan en el patrón: ultimos() los ignora.
 """
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -19,7 +22,8 @@ import re
 
 from src.config import MODELS_DIR
 
-PREFIJO_MODELO = "regresion_logistica_v0"
+#PREFIJO_MODELO = "regresion_logistica_v0"
+PREFIJO_MODELO = "xgboost_v0"
 FORMATO_SELLO = "%Y%m%dT%H%M%SZ"
 _PATRON_MODELO = re.compile(rf"^{PREFIJO_MODELO}_(\d{{8}}T\d{{6}}Z)\.joblib$")
 
@@ -47,7 +51,7 @@ class Artefactos:
 
     @property
     def riesgo(self) -> str:
-        return os.path.join(MODELS_DIR, f"riesgo_linea_base_{self.sello}.csv")
+        return os.path.join(MODELS_DIR, f"riesgo_{self.sello}.csv")
 
 
 def nuevos() -> Artefactos:
