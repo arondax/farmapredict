@@ -34,7 +34,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="FarmaPredict API",
-    version="0.3.0",
+    version="1.0.0",
     description="Riesgo de desabastecimiento y sustitutos de medicamentos (datos de AEMPS CIMA).",
     lifespan=lifespan,
 )

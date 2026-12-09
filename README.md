@@ -91,17 +91,18 @@ Las observaciones se generan en cortes semanales (lunes) desde el 04/05/2026. El
 
 Split temporal estricto: las últimas 4 semanas de cortes se reservan para test, con un margen de 30 días entre train y test para evitar fugas de información (*data leakage*).
 
-| | Cortes fijos (NF3) | datos-v1.0 | datos-v2.0 (servido) |
-|---|---|---|---|
-| Último snapshot | — | 05/12/2026 | 09/12/2026 |
-| Cortes | 23 (04/05 → 05/10) | <n> | 27 (04/05 → 02/11) |
-| Filas train / test | 298.240 / 79.181 | <n> / <n> | 376.434 / 78.897 |
-| Prevalencia test | 0,0105 | <x> | 0,0115 |
-| PR-AUC tasa ingenua (por VTM) | 0,0206 | <x> | 0,0231 |
-| PR-AUC regresión logística | 0,0280 | <x> | 0,0299 |
-| **PR-AUC XGBoost** | 0,0311 | <x> | **0,0446** |
-| XGBoost frente a la tasa ingenua | ×1,51 | <x> | ×1,93 |
-| Precisión Top 100 semanal (XGBoost) | 0,0650 | <x> | 0,0700 |
+| | Cortes fijos (NF3) | NF4: datos-v1.0 y datos-v2.0 |
+|---|---|---|
+| Cortes | 23 (04/05 → 05/10) | 27 (04/05 → 02/11) |
+| Filas train / test | 298.240 / 79.181 | 376.434 / 78.897 |
+| Prevalencia test | 0,0105 | 0,0115 |
+| PR-AUC tasa ingenua (por VTM) | 0,0206 | 0,0231 |
+| PR-AUC regresión logística | 0,0280 | 0,0299 |
+| **PR-AUC XGBoost** | 0,0311 | **0,0446** |
+| XGBoost frente a la tasa ingenua | ×1,51 | ×1,93 |
+| Precisión Top 100 semanal (XGBoost) | 0,0650 | 0,0700 |
+
+La primera columna sale de la comparativa del 03/12/2026 (código anterior, cortes fijos). Con el código de NF4, `datos-v1.0` (hasta el 05/12) y `datos-v2.0` (hasta el 09/12) dan los mismos 27 cortes y métricas idénticas (`models/metricas_comparativa_20261209T164953Z.txt` y `..._20261209T165219Z.txt`). Los 4 días de más no cambian ninguna etiqueta ni ninguna variable de esos cortes. `datos-v2.0` solo actualiza las predicciones servidas, calculadas con los datos del 09/12. Como la prevalencia cambia entre columnas, la fila que se puede comparar es la de XGBoost frente a la tasa ingenua.
 
 La primera columna sale de `models/metricas_comparativa_20261203T092049Z.txt` (código anterior, cortes fijos). Las otras dos, del código de NF4. Como la prevalencia cambia entre versiones, la fila que se puede comparar entre columnas es la de XGBoost frente a la tasa ingenua, no la PR-AUC absoluta.
 
