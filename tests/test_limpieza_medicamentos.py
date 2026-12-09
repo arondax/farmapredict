@@ -3,7 +3,7 @@ from datetime import datetime
 
 import pandas as pd
 import pytest
-
+import logging
 from src.api.limpieza_medicamentos import MAPA_COLUMNAS, limpiar_medicamentos
 
 FECHA = datetime(2026, 12, 1, 10, 0, 0)
@@ -49,11 +49,12 @@ def test_fila_sin_clave_se_descarta(columna):
     assert df["cn"].tolist() == ["100001"]
 
 
-def test_cn_con_versiones_distintas_conserva_la_primera_y_lo_cuenta(capsys):
+def test_cn_con_versiones_distintas_conserva_la_primera_y_lo_cuenta(caplog):
+    caplog.set_level(logging.INFO, logger="src.api.limpieza_medicamentos")
     df = _limpiar(_fila(psum="true"), _fila(psum="false"))
     assert len(df) == 1
     assert bool(df.loc[0, "problema_suministro"]) is True
-    assert "1 cn con versiones distintas" in capsys.readouterr().out
+    assert "1 cn con versiones distintas" in caplog.text
 
 
 @pytest.mark.parametrize("texto, esperado", [("true", True), ("FALSE", False), ("1", True), ("0", False)])

@@ -20,7 +20,17 @@ from src.config import BASE_DIR, DATA_CLEANED_DIR, DATA_RAW_DIR
 # Configuración global y constantes
 # ---------------------------------------------------------
 HORIZONTE = 30
-CORTES = pd.date_range("2026-05-04", "2026-10-05", freq="7D")
+HORIZONTE = 30
+# Primer corte (lunes). Los cortes van cada 7 días desde aquí hasta el último
+# que permiten los datos: ver calcular_cortes().
+INICIO_CORTES = pd.Timestamp("2026-05-04")
+FRECUENCIA_CORTES = "7D"
+SEMANAS_TEST = 4
+# El snapshot del día D se toma de madrugada, así que ese día casi no está
+# observado. Con 1, la ventana de la etiqueta (t, t + HORIZONTE] del último
+# corte queda observada entera. Con 0 se acepta el día del snapshot.
+DIAS_SIN_OBSERVAR = 1
+PATRON_PSUMINISTRO = os.path.join(DATA_RAW_DIR, "cima", "psuministro_*.json")
 CONTEOS = [
     "n_alt_dcp",
     "n_alt_vtm",
@@ -196,7 +206,48 @@ def detectar_columna_link(pres: pd.DataFrame, inc: pd.DataFrame) -> str:
   ):
     return "nregistro"
   return "cn" if "cn" in pres.columns else "nregistro"
+def fecha_ultimo_snapshot(patron: str = PATRON_PSUMINISTRO) -> pd.Timestamp:
+  """
+  Fecha del último snapshot diario de psuministro (psuministro_YYYYMMDD_HHMMSS.json).
 
+  Los backfill_psuministro_*.jsonl no cuentan: no encajan en el patrón.
+  """
+  rutas = sorted(glob.glob(patron))  # el sello del nombre ordena por fecha
+  if not rutas:
+    raise FileNotFoundError(
+        f"No hay snapshots de psuministro con el patrón {patron}. "
+        "Revisa FARMAPREDICT_RAW_DIR."
+    )
+  fecha = os.path.basename(rutas[-1]).split("_")[1]
+  return pd.Timestamp(datetime.strptime(fecha, "%Y%m%d"))
+
+
+def calcular_cortes(
+    fin_datos: pd.Timestamp,
+    inicio: pd.Timestamp = INICIO_CORTES,
+    horizonte: int = HORIZONTE,
+    dias_sin_observar: int = DIAS_SIN_OBSERVAR,
+    semanas_test: int = SEMANAS_TEST,
+) -> pd.DatetimeIndex:
+  """
+  Cortes semanales desde `inicio` hasta el último cuya etiqueta se puede observar entera.
+
+  La etiqueta de un corte t mira las incidencias que empiezan en (t, t + horizonte],
+  así que t + horizonte no puede pasar del último día observado. Si pasara, la
+  ventana quedaría truncada y saldrían falsos negativos.
+  """
+  ultimo = pd.Timestamp(fin_datos) - pd.Timedelta(days=horizonte + dias_sin_observar)
+  cortes = pd.date_range(inicio, ultimo, freq=FRECUENCIA_CORTES)
+
+  # Misma regla que hacer_split_temporal: tiene que quedar al menos un corte de train.
+  if len(cortes) < semanas_test or not (
+      cortes <= cortes[-semanas_test] - pd.Timedelta(days=horizonte)
+  ).any():
+    raise ValueError(
+        f"Con datos hasta {pd.Timestamp(fin_datos).date()} solo hay {len(cortes)} cortes"
+        f" desde {pd.Timestamp(inicio).date()}: no queda ninguno para train."
+    )
+  return cortes
 
 def calcular_features_estaticas(
     pres_todas: pd.DataFrame, col_link: str
@@ -289,7 +340,7 @@ def construir_dataset(
     pres_todas: pd.DataFrame,
     inc: pd.DataFrame,
     col_link: str,
-    cortes=CORTES,
+    cortes: pd.DatetimeIndex,
     horizonte: int = HORIZONTE,
 ) -> pd.DataFrame:
   """Construye y concatena la matriz de datos completa acumulando todas las fechas de corte."""
@@ -301,9 +352,9 @@ def construir_dataset(
 
 def hacer_split_temporal(
     dataset: pd.DataFrame,
-    cortes=CORTES,
+    cortes: pd.DatetimeIndex,
     horizonte: int = HORIZONTE,
-    semanas_test: int = 4,
+    semanas_test: int = SEMANAS_TEST,
 ):
   """Separa el dataset en train y test manteniendo una ventana de separación de 30 días."""
   inicio_test = cortes[-semanas_test]
@@ -392,6 +443,8 @@ def evaluar_comparativa_y_guardar_txt(
     test: pd.DataFrame,
     metricas_lr: dict,
     artefactos: Artefactos,
+    cortes: pd.DatetimeIndex,
+    fin_datos: pd.Timestamp,
   ) -> dict:
   """Evalúa XGBoost frente a Regresión Logística y exporta el resumen a models/metricas_comparativa_<sello>.txt."""
   ruta_txt = artefactos.metricas
@@ -435,6 +488,9 @@ def evaluar_comparativa_y_guardar_txt(
       f"Commit datos     : {hash_snapshot}",
       f"Commit código    : {commit_codigo}",
       f"Horizonte (días) : {HORIZONTE}",
+      f"Último snapshot  : {fin_datos.date()}",
+      f"Cortes           : {len(cortes)} ({cortes[0].date()} → {cortes[-1].date()})",
+      f"Inicio test      : {cortes[-SEMANAS_TEST].date()}",      
       f"Filas train      : {len(train)} | Filas test: {len(test)}",
       f"Prevalencia test : {test.y.mean():.4f}",
       f"PR-AUC Ingenua   : {metricas_lr['pr_auc_ingenua']:.4f}",
@@ -532,26 +588,35 @@ def exportar_artefactos(
 
 def ejecutar_pipeline_completo():
   """Orquesta la ejecución secuencial completa del baseline y su comparativa con XGBoost."""
-  
+
   artefactos = nuevos()  # un único sello para el .joblib, las métricas y el CSV de esta ejecución
   print(f"Entrenamiento {artefactos.version}")
-  
+
   inc, pres_todas = cargar_datos()
   col_link = detectar_columna_link(pres_todas, inc)
   print(f"Columna de enlace identificada: '{col_link}'")
 
+  fin_datos = fecha_ultimo_snapshot()
+  cortes = calcular_cortes(fin_datos)
+  print(
+      f"Último snapshot: {fin_datos.date()} | {len(cortes)} cortes"
+      f" ({cortes[0].date()} → {cortes[-1].date()})"
+  )
+
   pres = calcular_features_estaticas(pres_todas, col_link)
-  dataset = construir_dataset(pres, pres_todas, inc, col_link)
+  dataset = construir_dataset(pres, pres_todas, inc, col_link, cortes)
   print(
       f"Dataset generado: {len(dataset)} filas | Prevalencia:"
       f" {dataset.y.mean():.4f}"
   )
 
-  train, test = hacer_split_temporal(dataset)
+  train, test = hacer_split_temporal(dataset, cortes)
   modelo_lr = crear_pipeline_modelo()
   metricas_lr = evaluar_modelo(modelo_lr, train, test)
 
-  comparativa = evaluar_comparativa_y_guardar_txt(train, test, metricas_lr, artefactos)
+  comparativa = evaluar_comparativa_y_guardar_txt(
+      train, test, metricas_lr, artefactos, cortes=cortes, fin_datos=fin_datos
+  )
 
   exportar_artefactos(
       modelo_lr,
@@ -561,6 +626,7 @@ def ejecutar_pipeline_completo():
       inc,
       col_link,
       artefactos,
+      fecha_calculo=fin_datos,
       metricas=metricas_lr,
       snapshot_commit=comparativa["snapshot_commit"],
   )
