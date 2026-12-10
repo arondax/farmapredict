@@ -15,7 +15,7 @@ Construir una plataforma que permita estimar el riesgo de desabastecimiento de u
 1. El clasificador supera en PR-AUC a una línea base ingenua (tasa histórica de incidencias por código ATC / VTM). **[Cumplido en NF3]**
 2. El recomendador propone al menos un sustitutivo para la mayoría de los medicamentos con problema de suministro. **[Cumplido en NF3]**: de los 930 CN con problema activo (snapshot del 12/11/2026), el 77 % tiene al menos un sustituto equivalente (mismo DCP) y el 90 % tiene al menos un sustituto o una alternativa.
 3. Todo el sistema se levanta con un único comando: `make up` (Docker Compose). **[Cumplido en NF4]**
-4. **[Cumplido en NF4 con XGBoost]**: PR-AUC <x> frente a <x> de la tasa ingenua (datos-v2.0).
+4. XGBoost mejora a la regresión logística de NF3 y a la tasa ingenua. **[Cumplido en NF4]**: PR-AUC 0,0446 frente a 0,0299 (regresión logística) y 0,0231 (tasa ingenua), con `datos-v2.0`.
 
 ## Problema
 
@@ -25,7 +25,7 @@ La información sobre problemas de suministro de medicamentos es pública, pero 
 
 **Dentro (MVP)**
 
-- Ingesta programada (Airflow) desde la API REST de AEMPS CIMA a PostgreSQL, con snapshots diarios para construir histórico propio.
+- Ingesta programada desde la API REST de AEMPS CIMA a SQLite, con snapshots diarios para construir histórico propio.
 - Clasificador XGBoost del riesgo de desabastecimiento a 30 días, comparado con una línea base.
 - Recomendador de sustitutivos por reglas (principio activo, dosis y forma farmacéutica).
 - API REST en FastAPI (riesgo y sustitutivos).
@@ -52,15 +52,15 @@ Los sustitutivos que recomiende el sistema son **informativos**: la decisión fi
 
 ## Arquitectura
 
-| Pieza | Diseño (Fase 1) | Implementado en NF3 |
+| Pieza | Diseño (Fase 1) | Implementado (NF4) |
 |---|---|---|
-| Ingesta | Airflow + Python | Python + **GitHub Actions con cron** (el plan B de la Fase 1). Snapshot diario de problemas de suministro en la rama `snapshots` |
-| Almacenamiento | PostgreSQL | **SQLite** (`data/farmapredict.db`, `src/persistencia.py`): catálogo, incidencias, modelos, predicciones y registro de cargas. La API lee solo de la BD. Los CSV de `data/cleaned/` siguen siendo la entrada del entrenamiento. PostgreSQL no se implementa (justificado en la memoria) |
-| Modelo de riesgo | XGBoost (servido desde NF4). Regresión logística (imputación + escalado) como referencia en cada entrenamiento |
+| Ingesta | Airflow + Python | Python + **GitHub Actions con cron** (el plan B de la Fase 1). Snapshot diario de problemas de suministro en la rama `snapshots`, con versiones de datos fijadas por tag (`datos-v1.0`, `datos-v2.0`) |
+| Almacenamiento | PostgreSQL | **SQLite** (`src/persistencia.py`): catálogo, incidencias, modelos, predicciones y registro de cargas. Con Docker, en el volumen `farmapredict_bd`; sin Docker, en `data/farmapredict.db`. La API lee solo de la BD. Los CSV de `data/cleaned/` siguen siendo la entrada del entrenamiento. PostgreSQL no se implementa (justificado en la memoria) |
+| Modelo de riesgo | XGBoost frente a una línea base | **XGBoost** servido (`xgboost_v0`), entrenado con `datos-v2.0`. La regresión logística (imputación + escalado) se entrena en cada ejecución solo como referencia |
 | Recomendador | Reglas de equivalencia | Sustitutos por DCP + alternativas por principio activo y vía de administración |
-| API | FastAPI | FastAPI: salud, búsqueda, ficha, sustitutos y riesgo (`src/backend/`) |
-| Dashboard | Streamlit | Streamlit: búsqueda, ficha, sustitutos y riesgo, consumiendo la API (`src/frontend/app.py`) |
-| Tests | PyTest | Tests de la API, de la persistencia, de las cargas y de los artefactos de entrenamiento (`tests/`), con datos de ejemplo |
+| API | FastAPI | FastAPI: salud, búsqueda, ficha, sustitutos y riesgo (`src/backend/`), con logs de cada petición y su latencia |
+| Dashboard | Streamlit | Streamlit: búsqueda, ficha, sustitutos y riesgo, consumiendo la API (`src/frontend/app.py`), con caché de 5 minutos |
+| Tests | PyTest | Tests de la API, la persistencia, las cargas, los artefactos de entrenamiento, los cortes, las incidencias y la limpieza (`tests/`), con datos de ejemplo |
 | Entorno | Docker Compose | **Docker Compose** (`compose.yaml`, `Makefile`): una imagen para tres servicios (`datos`, `api`, `dashboard`) y la BD en el volumen `farmapredict_bd`. Se levanta con `make up`. El entorno virtual de Python sigue disponible como alternativa |
 
 Prophet, Qdrant/embeddings y PySpark forman parte de la ampliación (ver Alcance). Entorno base: Python 3.11.
@@ -91,7 +91,7 @@ Las observaciones se generan en cortes semanales (lunes) desde el 04/05/2026. El
 
 Split temporal estricto: las últimas 4 semanas de cortes se reservan para test, con un margen de 30 días entre train y test para evitar fugas de información (*data leakage*).
 
-| | Cortes fijos (NF3) | NF4: datos-v1.0 y datos-v2.0 |
+| | Código previo (03/12, cortes fijos) | NF4: datos-v1.0 y datos-v2.0 |
 |---|---|---|
 | Cortes | 23 (04/05 → 05/10) | 27 (04/05 → 02/11) |
 | Filas train / test | 298.240 / 79.181 | 376.434 / 78.897 |
@@ -104,27 +104,12 @@ Split temporal estricto: las últimas 4 semanas de cortes se reservan para test,
 
 La primera columna sale de la comparativa del 03/12/2026 (código anterior, cortes fijos). Con el código de NF4, `datos-v1.0` (hasta el 05/12) y `datos-v2.0` (hasta el 09/12) dan los mismos 27 cortes y métricas idénticas (`models/metricas_comparativa_20261209T164953Z.txt` y `..._20261209T165219Z.txt`). Los 4 días de más no cambian ninguna etiqueta ni ninguna variable de esos cortes. `datos-v2.0` solo actualiza las predicciones servidas, calculadas con los datos del 09/12. Como la prevalencia cambia entre columnas, la fila que se puede comparar es la de XGBoost frente a la tasa ingenua.
 
-La primera columna sale de `models/metricas_comparativa_20261203T092049Z.txt` (código anterior, cortes fijos). Las otras dos, del código de NF4. Como la prevalencia cambia entre versiones, la fila que se puede comparar entre columnas es la de XGBoost frente a la tasa ingenua, no la PR-AUC absoluta.
 
 Variables más importantes en XGBoost: historial de incidencias del laboratorio (`inc_lab_90d`), alternativas por DCP (`n_alt_dcp`), si requiere receta (`receta`), incidencias activas en el mismo VTM (`activas_vtm_t`) y número de laboratorios del VTM (`n_labs_vtm`).
 
-**Reproducibilidad.** Métricas obtenidas con los datos `datos-v2.0` (`b79e4ad`) y el código `<sha>`, siguiendo los pasos 2 a 4 de "Cómo ejecutarlo". Cada entrenamiento genera su `models/metricas_comparativa_<sello>.txt`, con la versión del modelo, los dos commits y los cortes usados. Las métricas oficiales son las del fichero cuya versión coincide con la que muestra `/health`. Si "Commit datos" no muestra `datos-v2.0`, o alguno de los dos commits lleva `-dirty`, las cifras no son reproducibles. XGBoost entrenado en varios hilos puede dar diferencias del orden de la tercera cifra decimal entre sistemas operativos.
+**Reproducibilidad.** Métricas obtenidas con los datos `datos-v2.0` (`b79e4ad`) y el código `484d6c2`, siguiendo los pasos 2 a 4 de "Cómo ejecutarlo". Cada entrenamiento genera su `models/metricas_comparativa_<sello>.txt`, con la versión del modelo, los dos commits y los cortes usados. Las métricas oficiales son las del fichero cuya versión coincide con la que muestra `/health`. Si "Commit datos" no muestra `datos-v2.0`, o alguno de los dos commits lleva `-dirty`, las cifras no son reproducibles. XGBoost entrenado en varios hilos puede dar diferencias del orden de la tercera cifra decimal entre sistemas operativos.
 
-### Evaluación y resultados (out-of-sample)
-
-La evaluación se hizo con un **split temporal estricto**: las últimas 4 semanas de datos se reservan para test y se deja un margen de 30 días entre train y test para evitar la fuga de información (*data leakage*).
-
-# TODO AÑADIR LAS MÉTRICAS
-- **Dataset total:** <n> observaciones (23 fechas de corte semanales entre mayo y octubre de 2026).
-- **Prevalencia global:** <x>
-- **Prevalencia en test:** <x>
-- **PR-AUC tasa ingenua (baseline por VTM):** <x>
-- **PR-AUC regresión logística (modelo):** **<x>**
-- **Precisión Top 100 semanal:** <x>
-
-**Reproducibilidad.** Métricas obtenidas con los datos `datos-v1.0` (`3c345d6`) y el código `<sha código>`, siguiendo los pasos 2 a 4 de "Cómo ejecutarlo". Cada entrenamiento genera su propio `models/metricas_comparativa_<sello>.txt`, donde quedan registrados la versión del modelo y ambos commits. Las métricas oficiales son las del fichero cuya versión coincide con la que muestra `/health`. Si la línea "Commit datos" no muestra `datos-v1.0`, o alguna de las dos lleva `-dirty`, las cifras no son reproducibles.
-
-### Coeficientes clave
+### Regresión logística (referencia)
 
 - **Empujan el riesgo al alza (coeficientes positivos):** historial de incidencias del laboratorio (`inc_lab_90d`: +0,757), incidencias activas en el mismo VTM (`activas_vtm_t`: +0,485), antigüedad en años (`antiguedad_anios`: +0,176), requerimiento de receta (`receta`: +0,162), biosimilar (`biosimilar`: +0,139) e incidencias activas en el mismo DCP (`activas_dcp_t`: +0,096).
 - **Reducen el riesgo (coeficientes negativos):** número de alternativas por DCP comercializadas (`n_alt_dcp`: -0,555), número de alternativas por VTM comercializadas (`n_alt_vtm`: -0,291), número de laboratorios competidores (`n_labs_vtm`: -0,160) e indicador de no sustituible (`no_sustituible`: -0,046).
@@ -135,11 +120,11 @@ Las **15 variables** definidas en `FEATURES` aportan información al modelo tras
 
 Cada ejecución de `src.api.entrenar` tiene un **sello UTC** (p. ej. `20261205T171756Z`) que aparece en todos sus artefactos, así que no se sobrescriben y queda histórico:
 
-- `models/regresion_logistica_v0_<sello>.joblib`: paquete con el pipeline entrenado (Imputer + Scaler + LogisticRegression) y sus metadatos (versión, fecha de entrenamiento, variables, métricas, commit de datos).
+- `models/xgboost_v0_<sello>.joblib`: paquete con el pipeline entrenado (SimpleImputer + XGBClassifier) y sus metadatos (versión, fecha de entrenamiento, variables, métricas, commit de datos).
 - `models/metricas_comparativa_<sello>.txt`: comparativa entre la regresión logística y XGBoost, con los commits de datos y código.
-- `models/riesgo_linea_base_<sello>.csv`: predicciones con el nivel de riesgo (`alto`, `medio`, `bajo`) asignado por percentiles. Se cargan en la BD con `src.cargar_predicciones`.
+- `models/riesgo_<sello>.csv`: predicciones con el nivel de riesgo (`alto`, `medio`, `bajo`) asignado por percentiles. Se cargan en la BD con `src.cargar_predicciones`.
 
-La versión del modelo es `regresion_logistica_v0+<sello>`: única por entrenamiento.
+La versión del modelo es `xgboost_v0+<sello>` (p. ej. `xgboost_v0+20261209T165219Z`): única por entrenamiento.
 
 **Solo se suben a git los artefactos de un entrenamiento cuyo "Commit código" no lleve `-dirty`, y siempre los tres juntos** (`.joblib`, métricas y CSV de riesgo): sin el CSV, `make up` no puede cargar las predicciones y `/riesgo` devuelve 503. Los entrenamientos de prueba se borran de `models/`.
 
@@ -155,8 +140,6 @@ Resumen. El detalle (causa, cifras, impacto y solución prevista) está en [docs
 ## Datos
 
 - **API REST de AEMPS CIMA:** medicamentos, códigos ATC, fichas técnicas y problemas de suministro. Públicos, sin datos personales.
-- **Facturación de recetas del SNS (Ministerio de Sanidad):** datos públicos y agregados, como proxy de demanda. Granularidad por verificar.
-- **Generador sintético (Faker + NumPy):** ventas por farmacia. Solo valida el pipeline, el dashboard y el volumen, no la capacidad predictiva.
 
 **Etiqueta:** se considera desabastecimiento cuando existe un problema de suministro activo para el medicamento en los 30 días posteriores a la fecha de referencia (sujeto a lo que devuelva CIMA).
 
@@ -169,13 +152,13 @@ Los datasets **no se versionan** en el repositorio (`data/` está en `.gitignore
 | `presentaciones_20261105_173524.json` | Catálogo de presentaciones (CN de 6 dígitos) |
 | `medicamentos-todos_20261019_181813.json` | Catálogo de medicamentos (nregistro) |
 
-"El Action solo descarga psuministro cada día: el catálogo de presentaciones es el del 05/11/2026 en las dos versiones de datos."
+El Action solo descarga psuministro cada día: el catálogo de presentaciones es el del 05/11/2026 en las dos versiones de datos.
 
 ## Equipo
 
 | Rol | Responsable | Apoyo en | Foco |
 |---|---|---|---|
-| Data | Alejandro Ronda  | ML | Ingesta, PostgreSQL, Airflow, EDA, recomendador |
+| Data | Alejandro Ronda  | ML | Ingesta (GitHub Actions), SQLite, EDA, recomendador|
 | ML | Francisco Antonio Tortosa | Data | Variables, etiqueta, modelos y evaluación |
 | Platform | Alejandro Ronda  | BI | API, Docker Compose, tests, gestión de PR |
 | BI | Mohamed Ayman Oumghar Seghrouchni | Platform | Dashboard, KPIs, documentación |
@@ -186,13 +169,30 @@ Los datasets **no se versionan** en el repositorio (`data/` está en `.gitignore
 farmapredict/
 ├── .github/workflows/
 │   └── snapshot_psuministro.yml   # snapshot diario de /psuministro (cron)
-├── docs/                          # documentación, entregables, contrato de la API y limitaciones
+├── docker/
+│   └── preparar_datos.sh          # rellena la BD del volumen (pasos 3 y 4) antes de arrancar la API
+├── docs/
+│   ├── Fase0_Presentacion_alineacion_viabilidad_Grupo9.pdf
+│   ├── Fase1_Documentacion_Diseño_Tecnico_Grupo9.pdf
+│   ├── Diagrama sin título.drawio.png   # modelo entidad-relación (Fase 1)
+│   ├── Screenshot 2026-11-12 *.png      # capturas del dashboard (NF3)
+│   ├── ejemplos_endpoints.txt     # ejemplos de respuesta de la API
+│   ├── exploracion_presentaciones.md
+│   ├── exploracion_psuministro.md
+│   ├── limitaciones_nf3.md        # limitaciones y deuda técnica, con su estado
+│   └── rendimiento/               # mediciones de la API por versión
+│       ├── nf3.csv
+│       ├── main.csv
+│       └── pulido.csv
 ├── models/                        # artefactos de entrenamiento, uno por ejecución (<sello> UTC)
-│   ├── xgboost_v0_<sello>.joblib
-│   ├── metricas_comparativa_<sello>.txt
-│   └── riesgo_<sello>.csv
+│   ├── xgboost_v0_<sello>.joblib  # modelo servido
+│   ├── riesgo_<sello>.csv         # predicciones del modelo servido
+│   └── metricas_comparativa_<sello>.txt   # XGBoost frente a la regresión logística, con commits
+├── scripts/
+│   └── medir_api.py               # mide arranque y latencias de la API por versión
 ├── src/
 │   ├── config.py                  # rutas y configuración (.env)
+│   ├── registro.py                # configuración común de logging (LOG_LEVEL)
 │   ├── persistencia.py            # SQLite: esquema, conexión y registro de cargas
 │   ├── main.py                    # pipeline de presentaciones: raw → cleaned
 │   ├── snapshot_diario.py         # descarga un endpoint paginado de CIMA (raw)
@@ -208,9 +208,9 @@ farmapredict/
 │   │   ├── limpieza_medicamentos.py
 │   │   ├── incidencias.py         # une snapshots y backfill en episodios
 │   │   ├── artefactos.py          # nombres con sello de los artefactos de entrenamiento
-│   │   └── entrenar.py            # entrenamiento y evaluación del modelo
+│   │   └── entrenar.py            # entrenamiento y evaluación (XGBoost + referencia)
 │   ├── backend/                   # API REST (FastAPI)
-│   │   ├── main.py                # punto de entrada: carga los datos al arrancar
+│   │   ├── main.py                # punto de entrada: carga los datos al arrancar y registra cada petición
 │   │   ├── rutas.py               # endpoints HTTP (sin lógica de negocio)
 │   │   ├── esquemas.py            # modelos de respuesta (contrato de la API)
 │   │   ├── servicios.py           # búsqueda, ficha, sustitutos y riesgo
@@ -218,16 +218,23 @@ farmapredict/
 │   └── frontend/
 │       └── app.py                 # dashboard Streamlit (consume la API)
 ├── tests/                         # PyTest con datos de ejemplo (no necesitan snapshots ni modelo)
-├── pytest.ini
-├── requirements.txt
+│   ├── test_api.py
+│   ├── test_artefactos.py
+│   ├── test_cargar_catalogo.py
+│   ├── test_cargar_predicciones.py
+│   ├── test_cortes.py
+│   ├── test_incidencias.py
+│   ├── test_limpieza_medicamentos.py
+│   └── test_persistencia.py
+├── .dockerignore
 ├── .env.example
-├── docker/
-│   └── preparar_datos.sh          # rellena la BD del volumen (pasos 3 y 4) antes de arrancar la API
+├── .gitattributes                 # fuerza LF en .sh, Makefile y Dockerfile
+├── .gitignore
 ├── Dockerfile                     # imagen única para datos, api y dashboard
 ├── compose.yaml                   # servicios, volumen de la BD y orden de arranque
-├── Makefile                       # make up / down / datos / test / limpiar
-├── .dockerignore
-├── .gitattributes                 # fuerza LF en .sh, Makefile y Dockerfile
+├── Makefile                       # make up / down / datos / test / logs / ps / limpiar
+├── pytest.ini
+├── requirements.txt
 └── README.md
 ```
 
@@ -263,9 +270,10 @@ make up
 ```
 
 - API: http://localhost:8000/docs · Dashboard: http://localhost:8501
-- La primera vez tarda unos minutos: descarga la imagen base, instala las dependencias, crea el worktree de `datos-v1.0` si no existe y carga la BD. Las siguientes veces arranca en segundos y no recarga la BD.
+- La primera vez tarda unos minutos: descarga la imagen base, instala las dependencias, crea el worktree de `datos-v2.0` si no existe y carga la BD. Las siguientes veces arranca en segundos y no recarga la BD.
 - Si no hay un entrenamiento completo subido en `models/`, la API funciona igual pero `/medicamentos/{cn}/riesgo` devuelve 503.
 - Docker solo lee `FARMAPREDICT_RAW_DIR` del `.env`; `FARMAPREDICT_DB` no se usa, porque la BD va siempre en el volumen.
+- Los puertos solo escuchan en `127.0.0.1`: la API y el dashboard no son accesibles desde otras máquinas de la red.
 
 | Comando | Qué hace |
 |---|---|
@@ -318,13 +326,13 @@ Usad `python -m pip` en lugar de `pip`. En Windows 11 con Smart App Control acti
 
 ### 2. Datos
 
-Los datos crudos están en la rama `snapshots`, que recibe un commit nuevo cada día (cron de GitHub Actions). Para que los resultados sean reproducibles, la receta usa el tag **`datos-v1.0`** (commit `3c345d6`, psuministro del 04/11/2026 al 05/12/2026), no la rama.
+Los datos crudos están en la rama `snapshots`, que recibe un commit nuevo cada día (cron de GitHub Actions). Para que los resultados sean reproducibles, la receta usa el tag **`datos-v2.0`** (commit `b79e4ad`, psuministro del 04/11/2026 al 09/12/2026), no la rama.
 
 Abrir los datos como carpeta junto al repo, fijados en el tag (una sola vez):
 
 ```bash
 git fetch origin --tags
-git worktree add ../farmapredict-snapshots datos-v1.0
+git worktree add ../farmapredict-snapshots datos-v2.0
 ```
 
 Configurar la ruta (una sola vez):
@@ -422,3 +430,18 @@ Los tests usan datos de ejemplo y bases de datos temporales: no necesitan los sn
    `git tag -a datos-vX.Y <hash> -m "..."` y `git push origin datos-vX.Y`.
 2. Cambiar `TAG_DATOS` en el `Makefile` y las referencias del README.
 3. Reentrenar con el worktree en el tag nuevo y subir los tres artefactos (ver "Artefactos generados").
+
+## Guía de usuario (dashboard)
+
+Con el sistema arrancado (`make up`), abrid http://localhost:8501.
+
+1. **Comprobar el estado.** La barra lateral indica si la API está activa, la fecha de los datos y si el modelo de riesgo está disponible.
+2. **Buscar.** Escribid al menos 3 letras del nombre del medicamento (por ejemplo, "ibuprofeno 600"). No importan las tildes ni las mayúsculas.
+3. **Elegir una presentación.** Las que tienen un problema de suministro activo llevan la marca ⚠.
+4. **Ficha.** Laboratorio, principio activo, DCP, si está comercializado y, si lo hay, el problema de suministro con su fecha de fin prevista.
+5. **Sustitutos.** Primero los equivalentes (mismo DCP, intercambiables); después las alternativas (mismo principio activo y vía, pero otra dosis o forma), que requieren valoración del farmacéutico o del médico.
+6. **Riesgo.** Nivel (alto, medio o bajo) y puntuación relativa a 30 días, con el modelo y la fecha de cálculo. La puntuación sirve para ordenar medicamentos por riesgo, no es una probabilidad. Si el medicamento ya tiene un problema de suministro activo, no se calcula su riesgo.
+
+La información es de apoyo: la decisión final corresponde siempre al farmacéutico.
+
+La documentación interactiva de la API está en http://localhost:8000/docs.
